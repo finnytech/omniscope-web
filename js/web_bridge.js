@@ -2170,13 +2170,13 @@ const PRIMARY_US_STATIONS = [
 
 
 
-                    // Extract Motion Vector
+                    // Extract Genuine Motion Vector (ZERO hardcoded fake 35 KTS)
 
                     let motionVector = null;
 
-                    let motionDeg = 240;
+                    let motionDeg = null;
 
-                    let motionKts = 35;
+                    let motionKts = null;
 
                     if (params.eventMotionDescription && params.eventMotionDescription[0]) {
 
@@ -2195,6 +2195,26 @@ const PRIMARY_US_STATIONS = [
                         } else {
 
                             motionVector = mDesc;
+
+                        }
+
+                    } else if (desc) {
+
+                        const mText = desc.match(/MOVING\s+(NORTHWEST|NORTHEAST|SOUTHWEST|SOUTHEAST|NORTH|SOUTH|EAST|WEST|NNE|ENE|ESE|SSE|SSW|WSW|WNW|NNW)\s+AT\s+(\d{1,3})\s*(MPH|KT|KTS)/i);
+
+                        const cmp = { N:0, NNE:22.5, NE:45, ENE:67.5, E:90, ESE:112.5, SE:135, SSE:157.5, S:180, SSW:202.5, SW:225, WSW:247.5, W:270, WNW:292.5, NW:315, NNW:337.5, NORTH:0, NORTHEAST:45, EAST:90, SOUTHEAST:135, SOUTH:180, SOUTHWEST:225, WEST:270, NORTHWEST:315 };
+
+                        if (mText && cmp[mText[1].toUpperCase()] !== undefined) {
+
+                            const toDeg = cmp[mText[1].toUpperCase()];
+
+                            const rawSpd = parseInt(mText[2], 10);
+
+                            motionKts = mText[3].toUpperCase() === 'MPH' ? Math.round(rawSpd * 0.868976) : rawSpd;
+
+                            motionDeg = (toDeg + 180) % 360;
+
+                            motionVector = `${Math.round(toDeg)}° TOWARD @ ${motionKts} KTS`;
 
                         }
 
@@ -2376,7 +2396,7 @@ const PRIMARY_US_STATIONS = [
 
                             hail_size_inches: hailInches || null,
 
-                            motion_vector: motionVector || `${motionDeg}° @ ${motionKts} KTS`,
+                            motion_vector: motionVector || null,
 
                             motion_deg: motionDeg,
 

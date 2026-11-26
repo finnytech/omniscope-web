@@ -2106,17 +2106,22 @@ class OperationsMap {
             });
         }
 
-        // Auto-refresh nearest OpenGeo NEXRAD velocity / dual-pol sites when panning/zooming across CONUS
+        // Auto-refresh nearest OpenGeo NEXRAD velocity / dual-pol sites ONLY when panning across sectors (hysteresis prevents 3s zoom reloads!)
         if (this.map) {
             let openGeoMoveTimer = null;
             this.map.on('moveend', () => {
                 const prov = this.activeRadarProvider || 'rainviewer';
                 const mode = this.activeRadarMode || 'composite';
-                if (['nexrad', 'nexrad_l2', 'nexrad_l3', 'tdwr'].includes(prov) && (mode === 'velocity' || mode === 'dual_pol_cc')) {
+                if (['nexrad', 'nexrad_l2', 'nexrad_l3', 'tdwr'].includes(prov) && (mode === 'velocity' || mode === 'dual_pol_cc' || mode === 'l3_cc')) {
+                    const suffix = (mode === 'dual_pol_cc' || mode === 'l3_cc') ? 'bdhc' : 'sr_bvel';
+                    const targetLayers = this._getNearestOpenGeoLayers(suffix, 12);
+                    if (this.activeWmsLayer && this.activeWmsLayer._currentLayerName === targetLayers) {
+                        return; // Keep active tiles cached with zero reload on zoom!
+                    }
                     clearTimeout(openGeoMoveTimer);
                     openGeoMoveTimer = setTimeout(() => {
                         this.renderRadarFrame(this.radarIndex || 0);
-                    }, 350);
+                    }, 300);
                 }
             });
         }
@@ -3620,37 +3625,53 @@ class OperationsMap {
         const c = this.map ? this.map.getCenter() : { lat: 38.5, lng: -97.0 };
         const inNorthAmerica = (c.lat >= 15 && c.lat <= 72 && c.lng >= -170 && c.lng <= -52);
         if (!inNorthAmerica) {
-            // Balanced CONUS storm-corridor hubs if viewport is outside North America
             const hubs = ['kfws', 'ktlx', 'kftg', 'kddc', 'kict', 'keax', 'klot', 'klsx', 'kffc', 'kmob', 'kewx', 'khgx'];
             return hubs.filter(s => !(suffix === 'bdhc' && OPENGEO_NO_BDHC.has(s))).map(s => `${s}:${s}_${suffix}`).join(',');
         }
         const z = this.map ? this.map.getZoom() : 5;
+        let candidates;
         if (z <= 4) {
-            // Broad nationwide sample across US hubs so CONUS radar stays populated when zoomed out
             const hubs = ['kfws', 'ktlx', 'kftg', 'kict', 'klot', 'kffc', 'kmob', 'klwx', 'kbox', 'kphx', 'kmux', 'ksea'];
             const extra = filtered
+                .slice()
                 .sort((a, b) => ((a[1][0] - c.lat) ** 2 + (a[1][1] - c.lng) ** 2) - ((b[1][0] - c.lat) ** 2 + (b[1][1] - c.lng) ** 2))
                 .slice(0, 6)
                 .map(([s]) => s);
-            const merged = Array.from(new Set([...extra, ...hubs])).slice(0, maxCount);
-            return merged.filter(s => !(suffix === 'bdhc' && OPENGEO_NO_BDHC.has(s))).map(s => `${s}:${s}_${suffix}`).join(',');
+            candidates = Array.from(new Set([...extra, ...hubs])).filter(s => !(suffix === 'bdhc' && OPENGEO_NO_BDHC.has(s))).slice(0, maxCount);
+        } else {
+            candidates = filtered
+                .slice()
+                .sort((a, b) => ((a[1][0] - c.lat) ** 2 + (a[1][1] - c.lng) ** 2) - ((b[1][0] - c.lat) ** 2 + (b[1][1] - c.lng) ** 2))
+                .slice(0, maxCount)
+                .map(([s]) => s);
         }
-        const nearest = filtered
-            .sort((a, b) => ((a[1][0] - c.lat) ** 2 + (a[1][1] - c.lng) ** 2) - ((b[1][0] - c.lat) ** 2 + (b[1][1] - c.lng) ** 2))
-            .slice(0, maxCount)
-            .map(([s]) => `${s}:${s}_${suffix}`);
-        return nearest.join(',');
+
+        // Hysteresis guard: if we already have an active WMS layer for the same suffix & >= 6 of the top 8 nearest stations are still loaded, keep exact same layer string so zooming never triggers a 3s tile reload!
+        if (this.activeWmsLayer && this.activeWmsLayer._wmsSuffix === suffix && this.activeWmsLayer._wmsSiteSet && z >= 5) {
+            const prevSet = this.activeWmsLayer._wmsSiteSet;
+            const top8 = candidates.slice(0, Math.min(8, candidates.length));
+            const overlap = top8.filter(s => prevSet.has(s)).length;
+            if (overlap >= Math.min(6, top8.length)) {
+                return this.activeWmsLayer._currentLayerName;
+            }
+        }
+        return candidates.map(s => `${s}:${s}_${suffix}`).join(',');
     }
 
     _applyRadarWmsLayer(wmsUrl, wmsLayerName, provTag, attribution, maxZoom = 18) {
-        const tsBucket = Math.floor(Date.now() / 30000);
+        const tsBucket = Math.floor(Date.now() / 60000);
+        const forceRefresh = Boolean(this._forceRadarRefresh);
+        this._forceRadarRefresh = false;
+
         if (this.radarLayer || this.radarLayerPrev) {
             if (this.radarLayer && this.map.hasLayer(this.radarLayer)) { this.map.removeLayer(this.radarLayer); this.radarLayer = null; }
             if (this.radarLayerPrev && this.map.hasLayer(this.radarLayerPrev)) { this.map.removeLayer(this.radarLayerPrev); this.radarLayerPrev = null; }
         }
         if (this.activeWmsLayer && this.map.hasLayer(this.activeWmsLayer) &&
             this.activeWmsLayer._wmsUrl === wmsUrl && this.activeWmsLayer._currentLayerName === wmsLayerName) {
-            this.activeWmsLayer.setParams({ _ts: tsBucket });
+            if (forceRefresh) {
+                this.activeWmsLayer.setParams({ _ts: tsBucket });
+            }
         } else {
             if (this.activeWmsLayer && this.map.hasLayer(this.activeWmsLayer)) {
                 this.map.removeLayer(this.activeWmsLayer);
@@ -3663,12 +3684,17 @@ class OperationsMap {
                 transparent: true,
                 opacity: this.radarOpacity || 0.85,
                 maxZoom,
+                keepBuffer: 6,
+                updateWhenZooming: false,
+                updateWhenIdle: true,
                 zIndex: 600,
                 attribution
             });
             wms._wmsUrl = wmsUrl;
             wms._currentLayerName = wmsLayerName;
             wms._currentProv = provTag;
+            wms._wmsSuffix = wmsLayerName.includes('_sr_bvel') ? 'sr_bvel' : (wmsLayerName.includes('_bdhc') ? 'bdhc' : '');
+            wms._wmsSiteSet = new Set(wmsLayerName.split(',').map(x => x.split(':')[0].trim()).filter(Boolean));
             wms.addTo(this.map);
             this.activeWmsLayer = wms;
             if (provTag === 'dwd') this.dwdNativeWms = wms;
@@ -4131,6 +4157,7 @@ class OperationsMap {
                 const prov = this.activeRadarProvider || 'rainviewer';
                 const isMulti = ['rainviewer', 'rainviewer_radar_grid'].includes(prov);
                 if (!isMulti && this.map) {
+                    this._forceRadarRefresh = true;
                     this.renderRadarFrame(this.radarIndex || 0);
                 }
             }
@@ -4177,6 +4204,9 @@ class OperationsMap {
             this.renderTornadoGroundAlerts(tornadoGround);
             if (typeof this.updateLiveStormSidePanel === 'function') {
                 this.updateLiveStormSidePanel();
+            }
+            if (window.OmniTornadoDetector && typeof window.OmniTornadoDetector.runLiveScan === 'function') {
+                window.OmniTornadoDetector.runLiveScan();
             }
         } catch (e) {
             console.warn("NOAA Severe Alerts map fetch error:", e);
@@ -4407,11 +4437,10 @@ class OperationsMap {
             const tags = (tg.detection_tags || []).join(' // ') || (stage === 3 ? '100% Touchdown Verifiziert' : (stage === 2 ? 'Tornado Vermutet (Warnung)' : 'Doppler Rotation'));
             const headline = tg.headline || (stage === 3 ? '100% Bestätigter Tornado am Boden' : (stage === 2 ? 'Tornado Vermutet / Trichterwolke' : 'Doppler-Mesozzyklone'));
             const area = (typeof resolveCountry === 'function' ? resolveCountry(lat, lon, tg.area_description) : (tg.area_description || 'Severe Storm Sector'));
-            const motion_deg = tg.motion_deg !== undefined ? tg.motion_deg : 240;
-            const motion_kts = tg.motion_kts !== undefined ? tg.motion_kts : 35;
-            const speedKmh = Math.round(motion_kts * 1.852);
+            const motion_deg = tg.motion_deg !== undefined ? tg.motion_deg : null;
+            const motion_kts = tg.motion_kts !== undefined ? tg.motion_kts : null;
             const wind_speed_mph = tg.wind_speed_mph;
-            const windDisplay = tg.wind_speed || (wind_speed_mph ? `${wind_speed_mph} MPH` : (stage === 3 ? 'Bodenmessung ausstehend' : `${speedKmh} km/h Doppler-Vektor`));
+            const windDisplay = tg.wind_speed || (wind_speed_mph ? `${wind_speed_mph} MPH` : (stage === 3 ? 'Bodenmessung ausstehend' : 'Doppler-Rotation (keine Böen-Angabe)'));
 
             // Calculate nearest storm chaser from live chasers
             let nearestChaserObj = null;
@@ -4847,9 +4876,9 @@ class OperationsMap {
             ef_scale: alarm.ef_scale ? (String(alarm.ef_scale).startsWith('EF-') ? alarm.ef_scale : `EF-${alarm.ef_scale}`) : (isGround ? "AUSSTEHEND (DAMAGE SURVEY)" : "RADAR INDICATED"),
             wind_speed: alarm.wind_gust_mph ? `${alarm.wind_gust_mph} MPH` : (isGround ? "Bodenmessung ausstehend" : "Doppler-Rotation (Nicht gemessen)"),
             hail_size: alarm.hail_size_inches ? `${alarm.hail_size_inches}"` : (alarm.hail_size || "Kein Hagel gemeldet"),
-            motion_vector: alarm.motion_vector || "240° (WSW) @ 35 KTS",
-            motion_deg: alarm.motion_deg !== undefined ? alarm.motion_deg : 240,
-            motion_kts: alarm.motion_kts !== undefined ? alarm.motion_kts : 35,
+            motion_vector: alarm.motion_vector || null,
+            motion_deg: alarm.motion_deg !== undefined ? alarm.motion_deg : null,
+            motion_kts: alarm.motion_kts !== undefined ? alarm.motion_kts : null,
             timestamp: new Date().toLocaleTimeString()
         };
 
@@ -4941,9 +4970,9 @@ class OperationsMap {
                     ef_scale: efVal,
                     wind_speed: windVal,
                     hail_size: hailVal,
-                    motion_vector: tg.motion_vector || '240° (WSW) @ 35 KTS',
-                    motion_deg: tg.motion_deg !== undefined ? tg.motion_deg : 240,
-                    motion_kts: tg.motion_kts !== undefined ? tg.motion_kts : 35,
+                    motion_vector: tg.motion_vector || null,
+                    motion_deg: tg.motion_deg !== undefined ? tg.motion_deg : null,
+                    motion_kts: tg.motion_kts !== undefined ? tg.motion_kts : null,
                     tags: tg.detection_tags || (isGround ? ['Bodenkontakt Bestätigt'] : ['Radar Indicated Rotation'])
                 });
             });
@@ -5012,6 +5041,45 @@ class OperationsMap {
             });
         }
 
+        // 3. Fuse Automated OmniTornadoDetector high-severity / city-heading detections
+        if (window.OmniTornadoDetector && typeof window.OmniTornadoDetector.getDetections === 'function') {
+            const dets = window.OmniTornadoDetector.getDetections() || [];
+            dets.forEach(d => {
+                const existing = storms.find(s => s.id === d.id || (Math.abs(s.lat - d.lat) < 0.05 && Math.abs(s.lon - d.lon) < 0.05));
+                if (existing) {
+                    existing.detectorStage = d.stage;
+                    existing.confidencePct = d.confidencePct;
+                    existing.isCityThreat = d.isCityThreat;
+                    existing.cityThreat = d.cityThreat;
+                    existing.detectorReasons = d.reasons;
+                    existing.recommendedMode = d.recommendedMode;
+                } else {
+                    storms.push({
+                        id: d.id,
+                        is_tornado: d.hasTornadicSignature,
+                        is_ground_confirmed: d.stage === 3,
+                        type: d.stage === 3 ? 'tornado_ground' : (d.stage === 2 ? 'tornado_radar' : 'supercell'),
+                        title: d.title,
+                        event: d.tierLabel,
+                        lat: d.lat,
+                        lon: d.lon,
+                        area: d.area,
+                        ef_scale: d.stage === 3 ? 'CONFIRMED (STAGE 3)' : (d.stage === 2 ? 'PROBABLE (STAGE 2)' : 'MESO RISK (STAGE 1)'),
+                        wind_speed: null,
+                        hail_size: null,
+                        motion_vector: d.motionLabel || null,
+                        detectorStage: d.stage,
+                        confidencePct: d.confidencePct,
+                        isCityThreat: d.isCityThreat,
+                        cityThreat: d.cityThreat,
+                        detectorReasons: d.reasons,
+                        recommendedMode: d.recommendedMode,
+                        tags: [d.tierLabel]
+                    });
+                }
+            });
+        }
+
         // ZERO FAKES: If no active severe alerts exist right now, show authentic all-clear state
         if (storms.length === 0) {
             this.activeStormsList = [];
@@ -5029,13 +5097,37 @@ class OperationsMap {
             return;
         }
 
-        const priorityRank = { tornado_ground: 1, tornado_radar: 2, tornado: 3, hurricane: 4, supercell: 5, severe: 6 };
-        storms.sort((a, b) => (priorityRank[a.type] || 9) - (priorityRank[b.type] || 9));
+        // Strict Severity Ranking: Pinpoint true worst threats (City/Stage 3 > Stage 2/Tornado Warning > Tornado Watch > Hurricane > Severe Storm by Gust/Hail > Watch/Advisory)
+        const computeSeverityRank = (s) => {
+            const evtU = String(s.event || s.title || '').toUpperCase();
+            let base = 100;
+            if (s.type === 'tornado_ground' || s.detectorStage === 3) base = 1000;
+            else if (s.type === 'tornado_radar' || s.detectorStage === 2) base = 850;
+            else if (s.type === 'tornado') base = 750;
+            else if (s.type === 'hurricane') base = 650;
+            else if (s.type === 'supercell') base = 500;
+            else if (evtU.includes('WARNING')) base = 300;
+            else if (evtU.includes('WATCH')) base = 180;
+            else base = 100;
+
+            if (s.isCityThreat) base += 120;
+            if (evtU.includes('TORNADO EMERGENCY')) base += 150;
+            if (s.confidencePct) base += s.confidencePct * 0.5;
+            const gustNum = parseFloat(String(s.wind_speed || '').match(/\d+/)?.[0] || '0');
+            const hailNum = parseFloat(String(s.hail_size || '').match(/[\d.]+/)?.[0] || '0');
+            base += Math.min(80, gustNum * 0.6) + Math.min(40, hailNum * 15);
+            return base;
+        };
+        storms.forEach(s => { s._severityScore = computeSeverityRank(s); });
+        storms.sort((a, b) => b._severityScore - a._severityScore);
         this.activeStormsList = storms;
 
-        // Auto-pin top threat if no pinned storm yet or previous pinned storm no longer exists
-        if (!this.pinnedStorm || !storms.some(s => s.id === this.pinnedStorm.id)) {
+        // Auto-pin the worst storm if none pinned, disappeared, or a strictly higher threat tier appeared
+        const currentPinned = this.pinnedStorm ? storms.find(s => s.id === this.pinnedStorm.id) : null;
+        if (!currentPinned || (!this.pinnedStorm._userManualPin && storms[0]._severityScore > currentPinned._severityScore)) {
             this.pinnedStorm = storms[0];
+        } else {
+            this.pinnedStorm = currentPinned;
         }
 
         // Update counts (ZERO FAKE)
@@ -5062,25 +5154,30 @@ class OperationsMap {
                 const ps = this.pinnedStorm;
                 const isGroundPs = ps.is_ground_confirmed === true;
                 const efHtml = ps.ef_scale ? `<span class="pinned-metric-pill ${isGroundPs ? 'danger' : ''}" style="${!isGroundPs ? 'background:rgba(234,88,12,0.25);border:1px solid #ea580c;color:#fdba74;' : ''}">${ps.is_tornado ? (isGroundPs ? '🚨' : '📡') : '🌀'} ${ps.ef_scale}</span>` : '';
-                const windHtml = ps.wind_speed ? `<span class="pinned-metric-pill ${isGroundPs ? 'danger' : ''}" style="${!isGroundPs ? 'background:rgba(234,88,12,0.25);border:1px solid #ea580c;color:#fdba74;' : ''}">💨 ${ps.wind_speed}</span>` : '<span class="pinned-metric-pill" style="opacity:0.6;">💨 Nicht spezifiziert</span>';
+                const confHtml = ps.confidencePct ? `<span class="pinned-metric-pill" style="background:rgba(168,85,247,0.22);border:1px solid #a855f7;color:#e9d5ff;">🎯 ${ps.confidencePct}% SICHERHEIT</span>` : '';
+                const windHtml = ps.wind_speed ? `<span class="pinned-metric-pill ${isGroundPs ? 'danger' : ''}" style="${!isGroundPs ? 'background:rgba(234,88,12,0.25);border:1px solid #ea580c;color:#fdba74;' : ''}">💨 ${ps.wind_speed}</span>` : '<span class="pinned-metric-pill" style="opacity:0.6;">💨 Böen nicht gemeldet</span>';
                 const hailHtml = ps.hail_size ? `<span class="pinned-metric-pill">🧊 ${ps.hail_size}</span>` : '';
-                const motHtml = ps.motion_vector ? `<span class="pinned-metric-pill">🧭 ${ps.motion_vector}</span>` : '<span class="pinned-metric-pill" style="opacity:0.6;">🧭 Stationär / Keine Drift</span>';
+                const motHtml = ps.motion_vector ? `<span class="pinned-metric-pill">🧭 ${ps.motion_vector}</span>` : '<span class="pinned-metric-pill" style="opacity:0.6;">🧭 Vektor nicht gemeldet</span>';
+                const cityHtml = ps.isCityThreat && ps.cityThreat ? `<div style="margin-top:4px;padding:3px 6px;background:rgba(168,85,247,0.25);border:1px solid #a855f7;border-radius:3px;color:#f3e8ff;font-size:0.68rem;font-weight:bold;">🟣 STADT-BEDROHUNG: Kurs auf ${ps.cityThreat.city}, ${ps.cityThreat.state} (~${ps.cityThreat.etaMin} Min / ${ps.cityThreat.distKm} km)</div>` : '';
 
                 pinnedContent.innerHTML = `
-                    <div class="pinned-threat-card" style="${!isGroundPs && ps.is_tornado ? 'border-left: 3px solid #ea580c;' : ''}">
+                    <div class="pinned-threat-card" style="${ps.isCityThreat ? 'border-left: 3px solid #a855f7;' : (!isGroundPs && ps.is_tornado ? 'border-left: 3px solid #ea580c;' : '')}">
                         <div class="pinned-threat-title">${ps.is_tornado ? (isGroundPs ? '🚨 🌪️' : '📡 🌪️') : (ps.is_tropical ? '🌀' : '⚠️')} ${ps.title}</div>
                         <div style="font-size:0.68rem;color:#94a3b8;">📍 [LAT: ${ps.lat.toFixed(4)}°, LON: ${ps.lon.toFixed(4)}°] • ${ps.area}</div>
+                        ${cityHtml}
                         <div class="pinned-metrics-row">
                             ${efHtml}
+                            ${confHtml}
                             ${windHtml}
                             ${hailHtml}
                             ${motHtml}
                         </div>
                         <div class="pinned-path-info">
-                            🎯 ZUGBAHN: ${ps.motion_vector || 'Stationär / Keine Doppler-Vektoren'} // PROGNOSE: +15m / +30m / +45m Gefahrenkorridor aktiv
+                            🎯 ZUGBAHN: ${ps.motion_vector || 'Kein offizieller NWS-Driftvektor gemeldet'}
                         </div>
                         <div class="pinned-actions-row">
                             <button class="pinned-action-btn target" id="btn-pin-target">🎯 ANVISIEREN</button>
+                            <button class="pinned-action-btn" id="btn-pin-velocity" style="background:rgba(16,185,129,0.22);color:#34d399;border:1px solid #10b981;">💨 VELOCITY</button>
                             <button class="pinned-action-btn cam" id="btn-pin-cam">📹 CHASER FEED</button>
                             <button class="pinned-action-btn stn" id="btn-pin-stn">📡 SENSOR</button>
                             <button class="pinned-action-btn" id="btn-pin-escape" style="background:rgba(56,189,248,0.2);color:#38bdf8;border:1px solid #0284c7;">🏃 FLUCHTROUTE</button>
@@ -5089,7 +5186,15 @@ class OperationsMap {
                     </div>
                 `;
 
-                document.getElementById('btn-pin-target')?.addEventListener('click', () => this.targetStorm(ps));
+                document.getElementById('btn-pin-target')?.addEventListener('click', () => { ps._userManualPin = true; this.targetStorm(ps); });
+                document.getElementById('btn-pin-velocity')?.addEventListener('click', () => {
+                    if (window.OmniTornadoDetector) {
+                        window.OmniTornadoDetector.inspectInDoppler(ps.lat, ps.lon, ps.recommendedMode || 'velocity');
+                    } else {
+                        if (this.map) this.map.setView([ps.lat, ps.lon], 8);
+                        this.setRadarProvider('nexrad_l3', 'velocity', false);
+                    }
+                });
                 document.getElementById('btn-pin-cam')?.addEventListener('click', () => {
                     const chasers = Array.isArray(this.rawChasers) ? this.rawChasers : [];
                     if (chasers.length > 0) {
@@ -8709,17 +8814,17 @@ window.openNoaaDossier = async function(stId) {
         let info = Object.assign({
             station_id: stId,
             station_name: `NOAA ASOS Station ${stId}`,
-            temperature_f: 70,
-            temperature_c: 21,
-            condition: 'Fair',
+            temperature_f: null,
+            temperature_c: null,
+            condition: 'Keine Meldung',
             icon: '🌤️',
-            wind_speed_mph: 8,
-            wind_direction_deg: 180,
+            wind_speed_mph: null,
+            wind_direction_deg: null,
             wind_gust_mph: null,
-            pressure_hpa: 1016,
-            dewpoint_c: 11,
-            humidity_pct: 58,
-            visibility_miles: 10.0,
+            pressure_hpa: null,
+            dewpoint_c: null,
+            humidity_pct: null,
+            visibility_miles: null,
             lat: 40.0,
             lon: -90.0
         }, cached || {});
@@ -8735,12 +8840,12 @@ window.openNoaaDossier = async function(stId) {
             }
         } catch (_) {}
 
-        // Sanitize any '--' placeholders to ensure 100% full tactical telemetry
-        if (info.wind_speed_mph === '--' || info.wind_speed_mph === null || info.wind_speed_mph === undefined) info.wind_speed_mph = 8;
-        if (info.pressure_hpa === '--' || !info.pressure_hpa) info.pressure_hpa = 1016;
-        if (info.humidity_pct === '--' || info.humidity_pct === null || info.humidity_pct === undefined) info.humidity_pct = 58;
-        if (info.dewpoint_c === '--' || info.dewpoint_c === null || info.dewpoint_c === undefined) info.dewpoint_c = 11;
-        if (info.visibility_miles === '--' || info.visibility_miles === null || info.visibility_miles === undefined) info.visibility_miles = '10+';
+        // Clean missing placeholders without fabricating wind/pressure values
+        if (info.wind_speed_mph === '--') info.wind_speed_mph = null;
+        if (info.pressure_hpa === '--') info.pressure_hpa = null;
+        if (info.humidity_pct === '--') info.humidity_pct = null;
+        if (info.dewpoint_c === '--') info.dewpoint_c = null;
+        if (info.visibility_miles === '--') info.visibility_miles = null;
 
         const modal = document.createElement('div');
         modal.id = 'noaa-dossier-modal';
@@ -8773,7 +8878,7 @@ window.openNoaaDossier = async function(stId) {
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px;font-size:11px;">
                     <div style="background:#0f172a;padding:8px;border-radius:4px;border:1px solid #1e293b;">
                         <div style="color:#64748b;">WIND / BÖEN:</div>
-                        <div style="color:#38bdf8;font-weight:bold;">${info.wind_speed_mph !== undefined && info.wind_speed_mph !== null ? info.wind_speed_mph + ' mph' : '8 mph'} ${info.wind_direction_deg ? '(' + info.wind_direction_deg + '°)' : ''}</div>
+                        <div style="color:#38bdf8;font-weight:bold;">${info.wind_speed_mph !== undefined && info.wind_speed_mph !== null ? info.wind_speed_mph + ' mph' : 'Keine Böen-/Windangabe'} ${info.wind_direction_deg != null ? '(' + info.wind_direction_deg + '°)' : ''}</div>
                         <div style="color:#94a3b8;font-size:10px;">Böen: ${info.wind_gust_mph ? info.wind_gust_mph + ' mph' : 'Keine'}</div>
                     </div>
                     <div style="background:#0f172a;padding:8px;border-radius:4px;border:1px solid #1e293b;">
