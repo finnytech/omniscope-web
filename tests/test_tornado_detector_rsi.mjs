@@ -263,3 +263,34 @@ if (failures.length) {
 }
 assert.ok(accuracy >= 90.0, `Accuracy ${accuracy}% is below required 90.0% threshold!`);
 console.log('VERDICT: PASS (>= 90.0% ACCURACY CERTIFIED)');
+
+// --- SIREN TIER & MUTE-UNTIL-NEW-NODE STATE MACHINE TESTS ---
+const detGreen = det.evaluateStormCandidate({ lat: 36.60, lon: -98.80, event: 'Severe Thunderstorm Warning', description: 'TORNADO...POSSIBLE', windGustMph: 60 });
+const detYellow = det.evaluateStormCandidate({ lat: 36.10, lon: -100.30, event: 'Tornado Warning', description: 'RADAR INDICATED', velocityDeltaKts: 52 });
+const detRed = det.evaluateStormCandidate({ lat: 36.85, lon: -99.60, event: 'Tornado Warning', description: 'TORNADO...OBSERVED', lsrTornadoConfirmed: true, velocityDeltaKts: 68 });
+const detPurple = det.evaluateStormCandidate({ lat: 35.30, lon: -97.72, event: 'Tornado Warning', motion_deg: 240, motion_kts: 35, velocityDeltaKts: 58 });
+
+assert.equal(det.getDetectionTierKey(detGreen), 'green');
+assert.equal(det.getDetectionTierKey(detYellow), 'yellow');
+assert.equal(det.getDetectionTierKey(detRed), 'red');
+assert.equal(det.getDetectionTierKey(detPurple), 'purple');
+
+// Priority pick selects purple continuous alarm over red/yellow/green
+let alarm = det.selectActiveAlarmTarget([detGreen, detYellow, detRed, detPurple], new Set(), true);
+assert.equal(alarm?.tier, 'purple');
+
+// Mute current nodes -> muted stays silent across identical rescan
+const mutedSet = new Set([detGreen, detYellow].map(det.getDetectionSignature));
+assert.equal(det.selectActiveAlarmTarget([detGreen, detYellow], mutedSet, true), null);
+
+// New node arrives -> wakes up siren cleanly!
+alarm = det.selectActiveAlarmTarget([detGreen, detYellow, detRed], mutedSet, true);
+assert.equal(alarm?.tier, 'red');
+
+// Escalation of muted node (same coords/id escalates yellow -> red) -> wakes up siren cleanly!
+const escalated = Object.assign({}, detYellow, { stage: 3, isCityThreat: false });
+assert.equal(det.selectActiveAlarmTarget([escalated], mutedSet, true)?.tier, 'red');
+
+// Disabled sound toggle suppresses all audio
+assert.equal(det.selectActiveAlarmTarget([detPurple], new Set(), false), null);
+console.log('SIREN TIER & MUTE-UNTIL-NEW-NODE STATE MACHINE: PASS');

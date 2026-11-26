@@ -468,6 +468,7 @@
                     const parsed = JSON.parse(raw);
                     return {
                         enabled: parsed.enabled !== false,
+                        soundEnabled: parsed.soundEnabled !== false,
                         minConfidence: Number(parsed.minConfidence ?? 25),
                         triggers: {
                             tornado: parsed.triggers?.tornado !== false,
@@ -478,7 +479,7 @@
                 }
             }
         } catch (_) {}
-        return JSON.parse(JSON.stringify(DEFAULT_DETECTOR_CONFIG));
+        return Object.assign({ soundEnabled: true }, JSON.parse(JSON.stringify(DEFAULT_DETECTOR_CONFIG)));
     }
 
     function saveConfig(cfg) {
@@ -489,6 +490,33 @@
         } catch (_) {}
     }
 
+    function getDetectionTierKey(det) {
+        if (!det) return 'none';
+        if (det.isCityThreat) return 'purple';
+        if (det.stage === 3) return 'red';
+        if (det.stage === 2) return 'yellow';
+        return 'green';
+    }
+
+    function getDetectionSignature(det) {
+        return `${det.id}|${getDetectionTierKey(det)}`;
+    }
+
+    const TIER_PRIORITY = { green: 1, yellow: 2, red: 3, purple: 4 };
+
+    function selectActiveAlarmTarget(detections, mutedSignaturesSet, soundEnabled = true) {
+        if (!soundEnabled || !Array.isArray(detections) || !detections.length) return null;
+        const unmuted = detections.filter(d => !mutedSignaturesSet || !mutedSignaturesSet.has(getDetectionSignature(d)));
+        if (!unmuted.length) return null;
+        unmuted.sort((a, b) => (TIER_PRIORITY[getDetectionTierKey(b)] - TIER_PRIORITY[getDetectionTierKey(a)]) || (b.confidencePct - a.confidencePct));
+        const top = unmuted[0];
+        return {
+            detection: top,
+            tier: getDetectionTierKey(top),
+            signature: getDetectionSignature(top)
+        };
+    }
+
     class OmniTornadoDetectorController {
         constructor() {
             this.config = loadSavedConfig();
@@ -496,6 +524,12 @@
             this.layerGroup = null;
             this._scanTimer = null;
             this._capeCache = new Map();
+            this._mutedSignatures = new Set();
+            this._audioCtx = null;
+            this._sirenTimer = null;
+            this._continuousNodes = null;
+            this._activeSirenTier = null;
+            this._audioUnlocked = false;
         }
 
         attach(mc) {
@@ -504,10 +538,259 @@
             if (!this.layerGroup) {
                 this.layerGroup = L.layerGroup().addTo(mc.map);
             }
+            this._bindAudioUnlock();
             this.injectOps1Controls();
             this.runLiveScan();
             if (this._scanTimer) clearInterval(this._scanTimer);
             this._scanTimer = setInterval(() => this.runLiveScan(), 25000);
+        }
+
+        _bindAudioUnlock() {
+            if (this._unlockBound || typeof document === 'undefined') return;
+            this._unlockBound = true;
+            const unlock = () => {
+                try {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (!AudioCtx) return;
+                    if (!this._audioCtx) this._audioCtx = new AudioCtx();
+                    if (this._audioCtx.state === 'suspended') {
+                        this._audioCtx.resume().catch(() => {});
+                    }
+                    this._audioUnlocked = true;
+                    this._evaluateAndPlaySiren();
+                } catch (_) {}
+            };
+            ['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, unlock, { passive: true }));
+        }
+
+        _ensureAudioCtx() {
+            if (typeof window === 'undefined') return null;
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return null;
+            if (!this._audioCtx) this._audioCtx = new AudioCtx();
+            if (this._audioCtx.state === 'suspended') {
+                this._audioCtx.resume().catch(() => {});
+            }
+            return this._audioCtx;
+        }
+
+        _stopSirenAudio() {
+            if (this._sirenTimer) {
+                clearInterval(this._sirenTimer);
+                this._sirenTimer = null;
+            }
+            if (this._continuousNodes) {
+                try {
+                    const { osc1, osc2, lfo, gain } = this._continuousNodes;
+                    if (gain && this._audioCtx) {
+                        gain.gain.setTargetAtTime(0.0001, this._audioCtx.currentTime, 0.04);
+                    }
+                    setTimeout(() => {
+                        try { osc1?.stop(); } catch (_) {}
+                        try { osc2?.stop(); } catch (_) {}
+                        try { lfo?.stop(); } catch (_) {}
+                    }, 90);
+                } catch (_) {}
+                this._continuousNodes = null;
+            }
+            this._activeSirenTier = null;
+        }
+
+        _playPulseBurst(tier) {
+            const ctx = this._ensureAudioCtx();
+            if (!ctx || ctx.state === 'suspended') return;
+            const now = ctx.currentTime;
+
+            if (tier === 'green') {
+                // Soft gentle double beep
+                [560, 700].forEach((freq, idx) => {
+                    const o = ctx.createOscillator();
+                    const g = ctx.createGain();
+                    o.type = 'sine';
+                    o.frequency.setValueAtTime(freq, now + idx * 0.20);
+                    g.gain.setValueAtTime(0.0001, now + idx * 0.20);
+                    g.gain.exponentialRampToValueAtTime(0.055, now + idx * 0.20 + 0.025);
+                    g.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.20 + 0.16);
+                    o.connect(g);
+                    g.connect(ctx.destination);
+                    o.start(now + idx * 0.20);
+                    o.stop(now + idx * 0.20 + 0.18);
+                });
+            } else if (tier === 'yellow') {
+                // Faster & noticeably louder 2-tone escalation
+                [640, 960, 640].forEach((freq, idx) => {
+                    const o = ctx.createOscillator();
+                    const g = ctx.createGain();
+                    o.type = 'triangle';
+                    const t0 = now + idx * 0.22;
+                    o.frequency.setValueAtTime(freq, t0);
+                    g.gain.setValueAtTime(0.0001, t0);
+                    g.gain.exponentialRampToValueAtTime(0.16, t0 + 0.02);
+                    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.19);
+                    o.connect(g);
+                    g.connect(ctx.destination);
+                    o.start(t0);
+                    o.stop(t0 + 0.21);
+                });
+            } else if (tier === 'red') {
+                // Aggressive rapid loud tornado siren sweep
+                const o1 = ctx.createOscillator();
+                const o2 = ctx.createOscillator();
+                const filter = ctx.createBiquadFilter();
+                const g = ctx.createGain();
+                o1.type = 'sawtooth';
+                o2.type = 'square';
+                o1.frequency.setValueAtTime(720, now);
+                o1.frequency.linearRampToValueAtTime(1380, now + 0.36);
+                o1.frequency.linearRampToValueAtTime(740, now + 0.78);
+                o2.frequency.setValueAtTime(724, now);
+                o2.frequency.linearRampToValueAtTime(1386, now + 0.36);
+                o2.frequency.linearRampToValueAtTime(744, now + 0.78);
+                filter.type = 'lowpass';
+                filter.frequency.setValueAtTime(2400, now);
+                g.gain.setValueAtTime(0.001, now);
+                g.gain.exponentialRampToValueAtTime(0.28, now + 0.04);
+                g.gain.setValueAtTime(0.28, now + 0.68);
+                g.gain.exponentialRampToValueAtTime(0.0001, now + 0.84);
+                o1.connect(filter);
+                o2.connect(filter);
+                filter.connect(g);
+                g.connect(ctx.destination);
+                o1.start(now);
+                o2.start(now);
+                o1.stop(now + 0.86);
+                o2.stop(now + 0.86);
+            }
+        }
+
+        _startContinuousPurpleAlarm() {
+            const ctx = this._ensureAudioCtx();
+            if (!ctx || ctx.state === 'suspended' || this._continuousNodes) return;
+            const now = ctx.currentTime;
+            const osc1 = ctx.createOscillator();
+            const osc2 = ctx.createOscillator();
+            const lfo = ctx.createOscillator();
+            const lfoGain = ctx.createGain();
+            const filter = ctx.createBiquadFilter();
+            const gain = ctx.createGain();
+
+            osc1.type = 'sawtooth';
+            osc2.type = 'square';
+            osc1.frequency.setValueAtTime(1060, now);
+            osc2.frequency.setValueAtTime(1067, now);
+
+            lfo.type = 'sine';
+            lfo.frequency.setValueAtTime(1.45, now); // Continuous aggressive wail cycle
+            lfoGain.gain.setValueAtTime(440, now);
+            lfo.connect(lfoGain);
+            lfoGain.connect(osc1.frequency);
+            lfoGain.connect(osc2.frequency);
+
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(2800, now);
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.exponentialRampToValueAtTime(0.36, now + 0.08);
+
+            osc1.connect(filter);
+            osc2.connect(filter);
+            filter.connect(gain);
+            gain.connect(ctx.destination);
+
+            osc1.start(now);
+            osc2.start(now);
+            lfo.start(now);
+            this._continuousNodes = { osc1, osc2, lfo, gain };
+        }
+
+        _evaluateAndPlaySiren() {
+            // Prune stale signatures that are no longer active so if a node disappears and later re-forms, it alerts again cleanly
+            const currentSigs = new Set(this.detections.map(getDetectionSignature));
+            for (const sig of Array.from(this._mutedSignatures)) {
+                if (!currentSigs.has(sig)) this._mutedSignatures.delete(sig);
+            }
+
+            const target = selectActiveAlarmTarget(this.detections, this._mutedSignatures, this.config.soundEnabled);
+            this._renderAlertMuteHud(target);
+
+            if (!target) {
+                this._stopSirenAudio();
+                return;
+            }
+
+            const tier = target.tier;
+            if (this._activeSirenTier === tier && (this._sirenTimer || this._continuousNodes)) {
+                return;
+            }
+
+            this._stopSirenAudio();
+            this._activeSirenTier = tier;
+
+            if (tier === 'purple') {
+                this._startContinuousPurpleAlarm();
+                // Retry once ctx is unlocked if it was still suspended
+                this._sirenTimer = setInterval(() => {
+                    if (!this._continuousNodes && this._activeSirenTier === 'purple') {
+                        this._startContinuousPurpleAlarm();
+                    }
+                }, 800);
+            } else {
+                const intervalMs = tier === 'red' ? 980 : (tier === 'yellow' ? 2000 : 4600);
+                this._playPulseBurst(tier);
+                this._sirenTimer = setInterval(() => {
+                    if (this._activeSirenTier === tier) this._playPulseBurst(tier);
+                }, intervalMs);
+            }
+        }
+
+        muteCurrentNodes() {
+            this.detections.forEach(d => this._mutedSignatures.add(getDetectionSignature(d)));
+            this._stopSirenAudio();
+            this._renderAlertMuteHud(null);
+            this.updateOps1Badge();
+        }
+
+        setSoundEnabled(enabled) {
+            this.config.soundEnabled = Boolean(enabled);
+            saveConfig(this.config);
+            if (!this.config.soundEnabled) {
+                this._stopSirenAudio();
+            }
+            const chk = document.getElementById('ops1-det-sound');
+            if (chk) chk.checked = this.config.soundEnabled;
+            this._evaluateAndPlaySiren();
+            this.updateOps1Badge();
+        }
+
+        _renderAlertMuteHud(activeTarget) {
+            if (typeof document === 'undefined') return;
+            const mapEl = document.getElementById('map');
+            if (!mapEl) return;
+            let pill = document.getElementById('omni-tornado-siren-hud');
+            if (!activeTarget) {
+                if (pill) pill.style.display = 'none';
+                return;
+            }
+            if (!pill) {
+                pill = document.createElement('div');
+                pill.id = 'omni-tornado-siren-hud';
+                pill.style.cssText = 'position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:1100;display:flex;align-items:center;gap:8px;padding:5px 10px;border-radius:5px;font-family:var(--font-mono);font-size:0.72rem;font-weight:800;box-shadow:0 0 18px rgba(0,0,0,0.85);backdrop-filter:blur(6px);';
+                mapEl.appendChild(pill);
+            }
+            const d = activeTarget.detection;
+            const col = d.markerColor;
+            const modeTxt = activeTarget.tier === 'purple' ? 'DAUERALARM (STADT)' : (activeTarget.tier === 'red' ? 'BESTÄTIGT' : (activeTarget.tier === 'yellow' ? 'MGL. TOUCHDOWN' : 'RISIKO'));
+            pill.style.display = 'flex';
+            pill.style.background = 'rgba(3,7,18,0.94)';
+            pill.style.border = `2px solid ${col}`;
+            pill.style.color = '#f8fafc';
+            pill.innerHTML = `
+                <span style="color:${col};">🚨 ${modeTxt} (${d.confidencePct}%)</span>
+                <button id="btn-hud-mute-tornado" class="ops-btn" style="padding:2px 8px;font-size:0.68rem;background:#dc2626;color:#fff;border:1px solid #fca5a5;font-weight:800;cursor:pointer;border-radius:3px;">🔇 MUTE BIS NEUE NODE</button>
+            `;
+            document.getElementById('btn-hud-mute-tornado')?.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.muteCurrentNodes();
+            });
         }
 
         /**
@@ -673,6 +956,7 @@
             detected.sort((a, b) => ((b.isCityThreat ? 400 : b.stage * 100) + b.confidencePct) - ((a.isCityThreat ? 400 : a.stage * 100) + a.confidencePct));
             this.detections = detected;
             this.renderDetectionsOnMap(mc);
+            this._evaluateAndPlaySiren();
             this.updateOps1Badge();
             if (typeof mc.updateLiveStormSidePanel === 'function') {
                 mc.updateLiveStormSidePanel();
@@ -730,6 +1014,9 @@
                                     🔬 DUAL-POL BDHC
                                 </button>
                             </div>
+                            <button class="ops-btn" style="width:100%;padding:4px 6px;font-size:10px;background:rgba(220,38,38,0.22);border:1px solid #ef4444;color:#fca5a5;font-weight:bold;cursor:pointer;border-radius:3px;" onclick="window.OmniTornadoDetector && window.OmniTornadoDetector.muteCurrentNodes()">
+                                🔇 SIRENE MUTEN (BIS NEUE NODE)
+                            </button>
                         </div>
                     </div>
                 `;
@@ -803,6 +1090,10 @@
                         <input type="checkbox" id="ops1-trig-supercell" ${this.config.triggers.supercell ? 'checked' : ''} />
                         <span>⛈️ Schwere Superzellen (Hagel / Böen)</span>
                     </label>
+                    <label style="display:flex;align-items:center;gap:5px;cursor:pointer;color:#cbd5e1;">
+                        <input type="checkbox" id="ops1-det-sound" ${this.config.soundEnabled !== false ? 'checked' : ''} />
+                        <span>🔊 Akustischer Sirenen-Alarm (Grün/Gelb/Rot/Violett)</span>
+                    </label>
                     <div class="sub-ctrl-row" style="margin-top:2px;">
                         <span class="sub-lbl">MIN. SICHERHEIT:</span>
                         <select id="ops1-det-minconf" class="sidebar-select" style="flex:1;">
@@ -812,11 +1103,16 @@
                             <option value="85" ${this.config.minConfidence >= 85 ? 'selected' : ''}>85% (Nur Bestätigt / Stadt-Alarm)</option>
                         </select>
                     </div>
-                    <button id="ops1-det-scan-now" class="ops-btn" style="width:100%;margin-top:3px;padding:3px 6px;font-size:0.66rem;background:rgba(168,85,247,0.22);border:1px solid #a855f7;color:#e9d5ff;font-weight:bold;cursor:pointer;">
-                        🔍 SOFORT-SCAN (DOPPLER & NWS)
-                    </button>
+                    <div style="display:flex;gap:4px;margin-top:3px;">
+                        <button id="ops1-det-scan-now" class="ops-btn" style="flex:1;padding:3px 6px;font-size:0.65rem;background:rgba(168,85,247,0.22);border:1px solid #a855f7;color:#e9d5ff;font-weight:bold;cursor:pointer;">
+                            🔍 SCAN NOW
+                        </button>
+                        <button id="ops1-det-mute-now" class="ops-btn" style="flex:1;padding:3px 6px;font-size:0.65rem;background:rgba(220,38,38,0.25);border:1px solid #ef4444;color:#fca5a5;font-weight:bold;cursor:pointer;" title="Stumm bis ein neuer Tornado-Node erkannt wird">
+                            🔇 MUTE NODE
+                        </button>
+                    </div>
                 </div>
-                <div class="sidebar-hint" style="color:#c084fc;">🟢 Risiko · 🟡 Mgl. Touchdown · 🔴 Bestätigt · 🟣 Stadt-Kurs</div>
+                <div class="sidebar-hint" style="color:#c084fc;">🟢 Risiko · 🟡 Mgl. Touchdown · 🔴 Bestätigt · 🟣 Stadt-Alarm</div>
             `;
 
             const firstGrp = sidebarScroll.querySelector('.sidebar-layer-group');
@@ -828,18 +1124,21 @@
 
             const bind = () => {
                 this.config.enabled = Boolean(document.getElementById('ops1-det-enabled')?.checked);
+                this.config.soundEnabled = Boolean(document.getElementById('ops1-det-sound')?.checked);
                 this.config.triggers.tornado = Boolean(document.getElementById('ops1-trig-tornado')?.checked);
                 this.config.triggers.cityThreat = Boolean(document.getElementById('ops1-trig-city')?.checked);
                 this.config.triggers.supercell = Boolean(document.getElementById('ops1-trig-supercell')?.checked);
                 this.config.minConfidence = Number(document.getElementById('ops1-det-minconf')?.value ?? 25);
                 saveConfig(this.config);
+                if (!this.config.enabled || !this.config.soundEnabled) this._stopSirenAudio();
                 this.runLiveScan();
             };
 
-            ['ops1-det-enabled', 'ops1-trig-tornado', 'ops1-trig-city', 'ops1-trig-supercell', 'ops1-det-minconf'].forEach(id => {
+            ['ops1-det-enabled', 'ops1-det-sound', 'ops1-trig-tornado', 'ops1-trig-city', 'ops1-trig-supercell', 'ops1-det-minconf'].forEach(id => {
                 document.getElementById(id)?.addEventListener('change', bind);
             });
             document.getElementById('ops1-det-scan-now')?.addEventListener('click', () => this.runLiveScan());
+            document.getElementById('ops1-det-mute-now')?.addEventListener('click', () => this.muteCurrentNodes());
         }
     }
 
@@ -853,10 +1152,15 @@
         extractMotionVector,
         analyzeCityTrajectory,
         evaluateStormCandidate,
+        getDetectionTierKey,
+        getDetectionSignature,
+        selectActiveAlarmTarget,
         controller,
         attach: (mc) => controller.attach(mc),
         runLiveScan: () => controller.runLiveScan(),
         inspectInDoppler: (lat, lon, mode) => controller.inspectInDoppler(lat, lon, mode),
+        muteCurrentNodes: () => controller.muteCurrentNodes(),
+        setSoundEnabled: (v) => controller.setSoundEnabled(v),
         getDetections: () => controller.detections
     };
 
