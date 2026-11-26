@@ -1239,13 +1239,15 @@ class StreamPlayer {
             `;
             return;
         }
-        const om = st.open_meteo || {};
+        const om = (window._normalizeWeatherTelemetry && (st.consensus || !st.open_meteo || st.open_meteo.temperature_c === undefined))
+            ? window._normalizeWeatherTelemetry(st)
+            : (st.open_meteo || {});
         const ow = st.open_weather || {};
-        const temp = om.temperature_c !== undefined ? `${om.temperature_c}°C` : (ow.temp !== undefined ? `${ow.temp}°C` : '--');
-        const wind = om.wind_speed_kmh !== undefined ? `${om.wind_speed_kmh} km/h` : '--';
-        const gust = om.wind_gusts_kmh !== undefined ? `${om.wind_gusts_kmh} km/h` : '--';
-        const baro = om.surface_pressure_hpa !== undefined ? `${om.surface_pressure_hpa} hPa` : (ow.pressure_hpa ? `${ow.pressure_hpa} hPa` : '--');
-        const humid = om.relative_humidity_2m !== undefined ? `${om.relative_humidity_2m}%` : (ow.humidity ? `${ow.humidity}%` : '--');
+        const temp = om.temperature_c !== undefined && om.temperature_c !== null ? `${om.temperature_c}°C` : (ow.temp !== undefined ? `${ow.temp}°C` : '--');
+        const wind = om.wind_speed_kmh !== undefined && om.wind_speed_kmh !== null ? `${om.wind_speed_kmh} km/h` : '--';
+        const gust = om.wind_gusts_kmh !== undefined && om.wind_gusts_kmh !== null ? `${om.wind_gusts_kmh} km/h` : '--';
+        const baro = om.surface_pressure_hpa !== undefined && om.surface_pressure_hpa !== null ? `${om.surface_pressure_hpa} hPa` : (ow.pressure_hpa ? `${ow.pressure_hpa} hPa` : '--');
+        const humid = (om.relative_humidity_2m ?? om.relative_humidity) !== undefined && (om.relative_humidity_2m ?? om.relative_humidity) !== null ? `${om.relative_humidity_2m ?? om.relative_humidity}%` : (ow.humidity ? `${ow.humidity}%` : '--');
         const cond = om.weather_description || ow.weather_desc || 'Boden-Wetterstation aktiv';
 
         this.container.innerHTML = `

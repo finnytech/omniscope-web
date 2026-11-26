@@ -1044,16 +1044,20 @@ body {
     position: absolute;
     bottom: 10px;
     left: 10px;
+    right: 10px;
+    max-width: calc(100% - 20px);
+    box-sizing: border-box;
     z-index: 1000;
     pointer-events: none;
     background: rgba(15, 23, 42, 0.97);
     border: 1px solid var(--border-strong);
     border-radius: 6px;
-    padding: 6px 12px;
+    padding: 5px 10px;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 12px;
-    font-size: 0.75rem;
+    gap: 6px 10px;
+    font-size: 0.72rem;
     color: var(--text-muted);
 }
 

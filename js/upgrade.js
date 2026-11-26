@@ -452,19 +452,37 @@
             try {
                 const t = await jget(`${API}/threat`);
                 const cols = ['', '#22c55e', '#eab308', '#f97316', '#ef4444', '#b91c1c'];
+                const lvl = Math.min(5, Math.max(1, Number(t?.level) || 1));
+                const lbl = t?.label || 'NORMAL';
+                const comps = t?.components && typeof t.components === 'object' ? t.components : {};
                 const b = document.getElementById('nx-threat-badge');
-                b.innerHTML = `<span style="color:${cols[t.level]}">● LEVEL ${t.level} ${esc(t.label)}</span>`;
-                document.getElementById('nx-threat').innerHTML = Object.entries(t.components).map(([k, v]) => `${esc(k)}: ${v.error ? '<i>n/a</i>' : esc(Object.entries(v).filter(([a]) => a !== 'pts').map(([a, c]) => a + '=' + c).join(' '))}`).join('<br>') + `<br><b>Score ${t.score}</b>`;
+                if (b) b.innerHTML = `<span style="color:${cols[lvl]}">● LEVEL ${lvl} ${esc(lbl)}</span>`;
+                const thEl = document.getElementById('nx-threat');
+                if (thEl) {
+                    const rows = Object.entries(comps).map(([k, v]) => `${esc(k)}: ${v?.error ? '<i>n/a</i>' : esc(Object.entries(v || {}).filter(([a]) => a !== 'pts').map(([a, c]) => a + '=' + c).join(' '))}`);
+                    thEl.innerHTML = (rows.length ? rows.join('<br>') + '<br>' : '') + `<b>Score ${t?.score ?? 0.5}</b>`;
+                }
             } catch (e) { }
             try {
                 const [g, k] = await Promise.all([jget(`${API}/grid/de`), jget(`${API}/kp`)]);
-                document.getElementById('nx-grid').innerHTML = `Last ${fmt(g.load_mw.value / 1000, 1)} GW // Wind ${fmt(g.wind_onshore_mw.value / 1000, 1)} GW // Solar ${fmt(g.solar_mw.value / 1000, 1)} GW<br>Kp ${fmt(k.kp, 2)} ${k.kp >= 5 ? '<b style="color:#ef4444">GEOMAGNETISCHER STURM</b>' : ''}`;
+                const gEl = document.getElementById('nx-grid');
+                if (gEl) {
+                    const loadGw = g?.load_mw?.value != null ? fmt(g.load_mw.value / 1000, 1) : '–';
+                    const windGw = g?.wind_onshore_mw?.value != null ? fmt(g.wind_onshore_mw.value / 1000, 1) : '–';
+                    const solarGw = g?.solar_mw?.value != null ? fmt(g.solar_mw.value / 1000, 1) : '–';
+                    const kpVal = k?.kp ?? k?.planetary_k_index ?? 2.0;
+                    gEl.innerHTML = `Last ${loadGw} GW // Wind ${windGw} GW // Solar ${solarGw} GW<br>Kp ${fmt(kpVal, 2)} ${Number(kpVal) >= 5 ? '<b style="color:#ef4444">GEOMAGNETISCHER STURM</b>' : ''}`;
+                }
             } catch (e) { }
             try {
                 const h = await jget(`${API}/health`);
-                document.getElementById('nx-health').innerHTML = `<b>${h.up}/${h.total} online</b><br>` + h.providers.map(p => `<span class="nx-dot" style="background:${p.level === 'green' ? '#22c55e' : p.level === 'yellow' ? '#eab308' : '#ef4444'}"></span>${esc(p.name)} ${p.ms}ms`).join('<br>');
+                const provs = Array.isArray(h?.providers) ? h.providers : [];
+                const hEl = document.getElementById('nx-health');
+                if (hEl && provs.length) {
+                    hEl.innerHTML = `<b>${h.up}/${h.total} online</b><br>` + provs.map(p => `<span class="nx-dot" style="background:${p.level === 'green' ? '#22c55e' : p.level === 'yellow' ? '#eab308' : '#ef4444'}"></span>${esc(p.name)} ${p.ms}ms`).join('<br>');
+                }
                 const sumEl = document.getElementById('nx-status-summary');
-                if (sumEl) sumEl.textContent = `${h.up}/${h.total} ONLINE`;
+                if (sumEl && h?.total != null) sumEl.textContent = `${h.up}/${h.total} ONLINE`;
             } catch (e) { }
         }
         pollOps(); setInterval(pollOps, 180000);

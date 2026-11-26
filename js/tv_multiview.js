@@ -3299,7 +3299,7 @@
 
                         <span class="layer-name" style="color:#10b981;font-weight:bold;">🛰️ NEXRAD L2/L3, TDWR & LIVE SAT</span>
 
-                        <span style="font-size:0.6rem;color:#34d399;font-family:var(--font-mono);">⚡<strong id="nexrad-poll-cd">60s</strong> · 🛰️<strong id="sat-poll-cd">180s</strong></span>
+                        <span style="font-size:0.6rem;color:#34d399;font-family:var(--font-mono);white-space:nowrap;flex-shrink:0;">⚡<strong id="nexrad-poll-cd">60s</strong> · 🛰️<strong id="sat-poll-cd">180s</strong></span>
 
                     </div>
 
@@ -3395,7 +3395,7 @@
 
 
 
-                // Wire sidebar controls
+                // Wire sidebar controls -> delegate cleanly to MapController (never override with stale n0q!)
 
                 document.getElementById('side-nexrad-l2l3-select')?.addEventListener('change', (e) => {
 
@@ -3405,13 +3405,16 @@
 
                     if (!mc) return;
 
+                    const c = mc.map ? mc.map.getCenter() : { lat: 38.8, lng: -97.0 };
+                    const inUs = (c.lat >= 18 && c.lat <= 72 && c.lng >= -170 && c.lng <= -52);
+
                     if (mc.setRadarProvider) {
-                        if (val === 'rainviewer') mc.setRadarProvider('rainviewer', 'composite');
-                        else if (val === 'nexrad_n0q') mc.setRadarProvider('nexrad_l2', 'composite');
-                        else if (val === 'nexrad_vel') mc.setRadarProvider('nexrad_l3', 'velocity');
-                        else if (val === 'nexrad_cc') mc.setRadarProvider('nexrad_l3', 'dual_pol_cc');
-                        else if (val === 'nexrad_zdr') mc.setRadarProvider('nexrad_l3', 'differential_z');
-                        else if (val === 'nexrad_eet') mc.setRadarProvider('nexrad_l3', 'echo_tops');
+                        if (val === 'rainviewer') mc.setRadarProvider('rainviewer', 'composite', false);
+                        else if (val === 'nexrad_n0q') mc.setRadarProvider('nexrad_l2', 'composite', !inUs);
+                        else if (val === 'nexrad_vel') mc.setRadarProvider('nexrad_l3', 'velocity', !inUs);
+                        else if (val === 'nexrad_cc') mc.setRadarProvider('nexrad_l3', 'dual_pol_cc', !inUs);
+                        else if (val === 'nexrad_zdr') mc.setRadarProvider('nexrad_l3', 'differential_z', !inUs);
+                        else if (val === 'nexrad_eet') mc.setRadarProvider('nexrad_l3', 'echo_tops', !inUs);
                     } else {
                         if (val === 'rainviewer') {
                             mc.activeRadarProvider = 'rainviewer';
@@ -3595,152 +3598,79 @@
 
 
 
+            const IEM_NEXRAD_TILES = {
+                base: 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png',
+                eet: 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-eet-900913/{z}/{x}/{y}.png',
+                goesVis: 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/goes-east-vis-1km-900913/{z}/{x}/{y}.png'
+            };
+            this._iemTileRefs = IEM_NEXRAD_TILES;
+
             const origRenderRadar = mc.renderRadarFrame.bind(mc);
 
             mc.renderRadarFrame = (index) => {
-
                 const prov = mc.activeRadarProvider || 'rainviewer';
-
                 const mode = mc.activeRadarMode || 'composite';
 
-                const tsMin = Math.floor(Date.now() / 30000);
-
-
-
                 if (prov === 'tdwr' && !this.showTdwrMarkers) {
-
                     this.showTdwrMarkers = true;
-
                     const cb = document.getElementById('side-layer-tdwr-airports');
-
                     if (cb) cb.checked = true;
-
                     this.renderTdwrStations(mc);
-
                 }
 
-
-
-                if (prov === 'nexrad_l2' || prov === 'nexrad_l3' || prov === 'tdwr' || prov === 'goes_sat' ||
-
-                    ['l3_cc', 'l3_zdr', 'tdwr_tr0', 'goes_ir', 'goes_wv'].includes(mode)) {
-
-                    let customTileUrl = `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png?_ts=${tsMin}`;
-
-
-
-                    if (mode === 'velocity') {
-                        customTileUrl = `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png?_ts=${tsMin}`;
-                    } else if (mode === 'l3_cc') {
-                        customTileUrl = `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png?_ts=${tsMin}`;
-                    } else if (mode === 'l3_zdr') {
-                        customTileUrl = `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png?_ts=${tsMin}`;
-
-                    } else if (mode === 'echo_tops') {
-
-                        customTileUrl = `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-eet-900913/{z}/{x}/{y}.png?_ts=${tsMin}`;
-
-                    } else if (prov === 'goes_sat' || mode === 'goes_ir') {
-
-                        customTileUrl = `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/goes-east-ir-4km-900913/{z}/{x}/{y}.png?_ts=${tsMin}`;
-
-                    } else if (mode === 'goes_wv') {
-
-                        customTileUrl = `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/goes-east-wv-4km-900913/{z}/{x}/{y}.png?_ts=${tsMin}`;
-
-                    }
-
-
-
-                    if (mc.radarLayer && mc.map.hasLayer(mc.radarLayer)) {
-
-                        mc.map.removeLayer(mc.radarLayer);
-
-                    }
-
-                    mc.radarLayer = L.tileLayer(customTileUrl, {
-
-                        opacity: mc.radarOpacity || 0.82,
-
-                        zIndex: 25,
-
-                        maxNativeZoom: 10,
-
-                        maxZoom: 19
-
-                    }).addTo(mc.map);
-
-                    this.updateMon01HeaderRadarBox(prov, mode);
-
-                    return;
-
-                }
-
-
-
+                const res = origRenderRadar(index);
+                this.syncSidebarWithMapController(mc);
                 this.updateMon01HeaderRadarBox(prov, mode);
-
-                return origRenderRadar(index);
-
+                return res;
             };
 
+            this.syncSidebarWithMapController(mc);
             this.updateMon01HeaderRadarBox(mc.activeRadarProvider || 'rainviewer', mc.activeRadarMode || 'composite');
 
         }
 
-
+        syncSidebarWithMapController(mc) {
+            const sel = document.getElementById('side-nexrad-l2l3-select');
+            if (!sel || !mc) return;
+            const prov = mc.activeRadarProvider || 'rainviewer';
+            const mode = mc.activeRadarMode || 'composite';
+            let target = 'rainviewer';
+            if (['nexrad', 'nexrad_l2', 'nexrad_l3', 'tdwr'].includes(prov)) {
+                if (mode === 'velocity') target = 'nexrad_vel';
+                else if (mode === 'dual_pol_cc' || mode === 'l3_cc') target = 'nexrad_cc';
+                else if (mode === 'differential_z' || mode === 'l3_zdr') target = 'nexrad_zdr';
+                else if (mode === 'echo_tops') target = 'nexrad_eet';
+                else target = 'nexrad_n0q';
+            }
+            if (sel.value !== target) sel.value = target;
+        }
 
         updateMon01HeaderRadarBox(prov, mode) {
-
             const titleEl = document.getElementById('mon01-radar-box-title');
-
             const scaleEl = document.getElementById('mon01-radar-box-scale');
-
             if (!titleEl || !scaleEl) return;
 
-
-
             if (mode === 'velocity') {
-
-                titleEl.textContent = '🌪️ NEXRAD L3 RADIAL VELOCITY (INBOUND vs OUTBOUND) ⚡';
-
+                titleEl.textContent = '🌪️ NEXRAD L3 RADIAL VELOCITY (SR-BVEL IN/OUT) ⚡';
                 scaleEl.innerHTML = `
-
                     <span style="background:#00ff00;color:#000;">-70 KT (IN)</span>
-
                     <span style="background:#008800;color:#fff;">-30 KT</span>
-
                     <span style="background:#64748b;color:#fff;">0 KT</span>
-
                     <span style="background:#880000;color:#fff;">+30 KT</span>
-
                     <span style="background:#ff0000;color:#fff;">+70 KT (OUT)</span>
-
                     <span style="background:#facc15;color:#000;">TVS</span>
-
                 `;
-
-            } else if (mode === 'l3_cc') {
-
-                titleEl.textContent = '🚨 NEXRAD L3 CORRELATION COEFF (TORNADO DEBRIS BALL) ⚡';
-
+            } else if (mode === 'dual_pol_cc' || mode === 'l3_cc') {
+                titleEl.textContent = '🚨 NEXRAD DUAL-POL HYDROMETEOR / DEBRIS (BDHC) ⚡';
                 scaleEl.innerHTML = `
-
                     <span style="background:#2563eb;color:#fff;">0.40 TDS</span>
-
                     <span style="background:#10b981;color:#000;">0.75 HAIL</span>
-
                     <span style="background:#facc15;color:#000;">0.90 MIX</span>
-
                     <span style="background:#ef4444;color:#fff;">0.97 RAIN</span>
-
                     <span style="background:#c084fc;color:#000;">0.99+ PURE</span>
-
                 `;
-
-            } else if (mode === 'l3_zdr') {
-
-                titleEl.textContent = '🧊 NEXRAD L3 DIFF. REFLECTIVITY (ZDR HAIL & UPDRAFT) ⚡';
+            } else if (mode === 'differential_z' || mode === 'l3_zdr') {
+                titleEl.textContent = '🧊 NOAA MRMS PRECIP TYPE / HAGEL-REGEN MIX ⚡';
 
                 scaleEl.innerHTML = `
 

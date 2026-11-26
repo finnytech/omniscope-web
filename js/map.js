@@ -574,6 +574,79 @@ if (typeof L !== 'undefined' && !L.SquareMarker) {
 }
 
 
+const OPENGEO_NEXRAD_SITES = {
+    kabr:[45.46,-98.41],kabx:[35.15,-106.82],kakq:[36.98,-77.01],kama:[35.23,-101.71],kamx:[25.61,-80.41],kapx:[44.91,-84.72],karx:[43.82,-91.19],katx:[48.2,-122.5],kbbx:[39.5,-121.63],kbgm:[42.2,-75.99],
+    kbhx:[40.5,-124.29],kbis:[46.77,-100.76],kblx:[45.85,-108.61],kbmx:[33.17,-86.77],kbox:[41.96,-71.14],kbro:[25.92,-97.42],kbuf:[42.95,-78.74],kbyx:[24.6,-81.7],kcae:[33.95,-81.12],kcbw:[46.04,-67.81],
+    kcbx:[43.49,-116.24],kccx:[40.92,-78.0],kcle:[41.41,-81.86],kclx:[32.66,-81.04],kcrp:[27.78,-97.51],kcxx:[44.51,-73.17],kcys:[41.15,-104.81],kdax:[38.5,-121.68],kddc:[37.76,-99.97],kdfx:[29.27,-100.28],
+    kdgx:[32.28,-89.98],kdix:[39.95,-74.41],kdlh:[46.84,-92.21],kdmx:[41.73,-93.72],kdox:[38.83,-75.44],kdtx:[42.7,-83.47],kdvn:[41.61,-90.58],kdyx:[32.54,-99.25],keax:[38.81,-94.26],kemx:[31.89,-110.63],
+    kenx:[42.59,-74.06],keox:[31.46,-85.46],kepz:[31.87,-106.7],kesx:[35.7,-114.89],kevx:[30.57,-85.92],kewx:[29.7,-98.03],keyx:[35.1,-117.56],kfcx:[37.02,-80.27],kfdr:[34.36,-98.98],kfdx:[34.63,-103.62],
+    kffc:[33.36,-84.57],kfsd:[43.59,-96.73],kfsx:[34.57,-111.2],kftg:[39.79,-104.55],kfws:[32.57,-97.3],kggw:[48.21,-106.63],kgjx:[39.06,-108.21],kgld:[39.37,-101.7],kgrb:[44.5,-88.11],kgrk:[30.72,-97.38],
+    kgrr:[42.89,-85.55],kgsp:[34.88,-82.22],kgwx:[33.9,-88.33],kgyx:[43.89,-70.26],khdc:[30.52,-90.41],khdx:[33.08,-106.12],khgx:[29.47,-95.08],khnx:[36.31,-119.63],khpx:[36.74,-87.29],khtx:[34.93,-86.08],
+    kict:[37.65,-97.44],kicx:[37.59,-112.86],kiln:[39.42,-83.82],kilx:[40.15,-89.34],kind:[39.71,-86.28],kinx:[36.18,-95.56],kiwa:[33.29,-111.67],kiwx:[41.36,-85.7],kjax:[30.49,-81.7],kjgx:[32.68,-83.35],
+    kjkl:[37.59,-83.31],klbb:[33.65,-101.81],klch:[30.13,-93.22],klgx:[47.12,-124.11],klnx:[41.96,-100.58],klot:[41.6,-88.08],klrx:[40.74,-116.8],klsx:[38.7,-90.68],kltx:[33.99,-78.43],klvx:[37.98,-85.94],
+    klwx:[38.98,-77.49],klzk:[34.84,-92.26],kmaf:[31.94,-102.19],kmax:[42.08,-122.72],kmbx:[48.39,-100.86],kmhx:[34.78,-76.88],kmkx:[42.97,-88.55],kmlb:[28.11,-80.65],kmob:[30.68,-88.24],kmpx:[44.85,-93.57],
+    kmqt:[46.53,-87.55],kmrx:[36.17,-83.4],kmsx:[47.04,-113.99],kmtx:[41.26,-112.45],kmux:[37.16,-121.9],kmvx:[47.53,-97.33],kmxx:[32.54,-85.79],knkx:[32.92,-117.04],knqa:[35.35,-89.87],koax:[41.32,-96.37],
+    kohx:[36.25,-86.56],kokx:[40.87,-72.86],kotx:[47.68,-117.63],kpah:[37.07,-88.77],kpbz:[40.53,-80.22],kpdt:[45.69,-118.85],kpoe:[31.16,-92.98],kpux:[38.46,-104.18],krax:[35.67,-78.49],krgx:[39.75,-119.46],
+    kriw:[43.07,-108.48],krlx:[38.31,-81.72],krtx:[45.72,-122.97],ksfx:[43.11,-112.69],ksgf:[37.24,-93.4],kshv:[32.45,-93.84],ksjt:[31.37,-100.49],ksox:[33.82,-117.64],ksrx:[35.29,-94.36],ktbw:[27.71,-82.4],
+    ktfx:[47.46,-111.39],ktlh:[30.4,-84.33],ktlx:[35.33,-97.28],ktwx:[39.0,-96.23],ktyx:[43.76,-75.68],kudx:[44.13,-102.83],kuex:[40.32,-98.44],kvax:[30.89,-83.0],kvbx:[34.84,-120.4],kvnx:[36.74,-98.13],
+    kvtx:[34.41,-119.18],kvwx:[38.26,-87.73],kyux:[32.5,-114.66],pabc:[60.79,-161.88],pacg:[56.85,-135.53],paec:[64.51,-165.3],pahg:[60.73,-151.35],paih:[59.46,-146.3],pakc:[58.68,-156.63],papd:[65.04,-147.5],
+    pgua:[13.46,144.81],phki:[21.89,-159.55],phkm:[20.13,-155.78],phmo:[21.13,-157.18],phwa:[19.1,-155.57],tjua:[18.12,-66.08]
+};
+const OPENGEO_NO_BDHC = new Set(['kbgm']);
+
+window._wmoCodeToText = function(code) {
+    const c = Number(code);
+    if (isNaN(c)) return 'Live Telemetrie aktiv';
+    if (c === 0) return 'Klar / Sonnig';
+    if (c <= 2) return 'Leicht bewölkt';
+    if (c === 3) return 'Stark bewölkt';
+    if (c === 45 || c === 48) return 'Nebel / Sicht reduziert';
+    if (c >= 51 && c <= 57) return 'Nieselregen';
+    if (c >= 61 && c <= 67) return 'Regen';
+    if (c >= 71 && c <= 77) return 'Schneefall';
+    if (c >= 80 && c <= 82) return 'Regenschauer';
+    if (c >= 85 && c <= 86) return 'Schneeschauer';
+    if (c >= 95) return 'Gewitter / Sturm';
+    return 'WMO Telemetrie aktiv';
+};
+
+window._degToCompass = function(deg) {
+    const d = Number(deg);
+    if (isNaN(d)) return '';
+    const dirs = ['N', 'NNO', 'NO', 'ONO', 'O', 'OSO', 'SO', 'SSO', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+    return dirs[Math.round(((d % 360) / 22.5)) % 16];
+};
+
+window._normalizeWeatherTelemetry = function(data) {
+    if (!data || typeof data !== 'object') return {};
+    const c = data.consensus || {};
+    const om = data.open_meteo || {};
+    const ow = data.open_weather || {};
+    const temp = om.temperature_c ?? c.temperature_celsius ?? ow.temp ?? data.temperature;
+    const apparent = om.apparent_temperature ?? c.apparent_temperature ?? data.apparent_temp ?? temp;
+    const hum = om.relative_humidity ?? om.relative_humidity_2m ?? c.humidity_percent ?? ow.humidity ?? data.humidity;
+    const wind = om.wind_speed_kmh ?? c.wind_speed_kmh ?? data.wind_speed_kmh;
+    const gust = om.wind_gusts_kmh ?? c.wind_gusts_kmh ?? wind;
+    const windDeg = om.wind_direction_deg ?? c.wind_direction_deg ?? data.wind_dir_deg;
+    const compass = om.wind_direction_compass || window._degToCompass(windDeg);
+    const baro = om.surface_pressure_hpa ?? c.surface_pressure_hpa ?? ow.pressure_hpa;
+    const code = om.weather_code ?? c.weather_code ?? data.weather_code;
+    const desc = om.weather_description || ow.weather_desc || (code != null ? window._wmoCodeToText(code) : 'Active Telemetry');
+    return {
+        temperature_c: temp,
+        apparent_temperature: apparent,
+        relative_humidity: hum,
+        relative_humidity_2m: hum,
+        wind_speed_kmh: wind,
+        wind_gusts_kmh: gust,
+        wind_direction_deg: windDeg,
+        wind_direction_compass: compass,
+        surface_pressure_hpa: baro,
+        weather_code: code,
+        weather_description: desc
+    };
+};
+
 // =========================================================================
 // PERSONALIZED DOPPLER RADAR MODES & TACTICAL COPY-PASTEABLE DROPDOWNS
 // =========================================================================
@@ -891,6 +964,22 @@ class OperationsMap {
             opt.title = meta.title;
             radarModeSelect.appendChild(opt);
         });
+        // Always expose NOAA Velocity / Dual-Pol / Echo Tops quick-switch items even on RainViewer so Doppler Mode Switch never hides them
+        const isNoaa = ['nexrad', 'nexrad_l2', 'nexrad_l3', 'tdwr'].includes(provId);
+        if (!isNoaa) {
+            ['velocity', 'dual_pol_cc', 'differential_z', 'echo_tops'].forEach(m => {
+                if (!supported.includes(m)) {
+                    const meta = RADAR_MODE_DEFINITIONS[m];
+                    if (meta) {
+                        const opt = document.createElement('option');
+                        opt.value = m;
+                        opt.textContent = meta.label + ' [NOAA]';
+                        opt.title = meta.title + ' (wechselt automatisch zu NOAA NEXRAD)';
+                        radarModeSelect.appendChild(opt);
+                    }
+                }
+            });
+        }
 
         if (supported.includes(currentMode)) {
             radarModeSelect.value = currentMode;
@@ -1000,6 +1089,9 @@ class OperationsMap {
         }
 
         this.renderRadarFrame(0);
+        if (window.OmniScopeMultiView && typeof window.OmniScopeMultiView.syncSidebarWithMapController === 'function') {
+            window.OmniScopeMultiView.syncSidebarWithMapController(this);
+        }
     }
 
     initCopyPastableMenus() {
@@ -1990,7 +2082,17 @@ class OperationsMap {
         const radarModeSelect = document.getElementById('select-radar-mode');
         if (radarModeSelect) {
             radarModeSelect.addEventListener('change', (e) => {
-                this.activeRadarMode = e.target.value;
+                const chosenMode = e.target.value;
+                const prov = this.activeRadarProvider || 'rainviewer';
+                const supported = RADAR_PROVIDER_MODES[prov] || ['composite', 'satellite_ir'];
+                if (!supported.includes(chosenMode) && ['velocity', 'dual_pol_cc', 'differential_z', 'echo_tops', 'dbz'].includes(chosenMode)) {
+                    // Auto-switch from non-NOAA provider (e.g. RainViewer) to NOAA NEXRAD L3 and pan to CONUS if outside North America
+                    const c = this.map ? this.map.getCenter() : { lat: 38.8, lng: -97.0 };
+                    const inUs = (c.lat >= 18 && c.lat <= 72 && c.lng >= -170 && c.lng <= -52);
+                    this.setRadarProvider('nexrad_l3', chosenMode, !inUs);
+                    return;
+                }
+                this.activeRadarMode = chosenMode;
                 const topRadar = document.getElementById('layer-radar');
                 const sideRadar = document.getElementById('side-layer-radar');
                 if (topRadar) topRadar.checked = true;
@@ -1998,6 +2100,24 @@ class OperationsMap {
 
                 this.cleanRadarLayers();
                 this.renderRadarFrame(this.radarIndex || 0);
+                if (window.OmniScopeMultiView && typeof window.OmniScopeMultiView.syncSidebarWithMapController === 'function') {
+                    window.OmniScopeMultiView.syncSidebarWithMapController(this);
+                }
+            });
+        }
+
+        // Auto-refresh nearest OpenGeo NEXRAD velocity / dual-pol sites when panning/zooming across CONUS
+        if (this.map) {
+            let openGeoMoveTimer = null;
+            this.map.on('moveend', () => {
+                const prov = this.activeRadarProvider || 'rainviewer';
+                const mode = this.activeRadarMode || 'composite';
+                if (['nexrad', 'nexrad_l2', 'nexrad_l3', 'tdwr'].includes(prov) && (mode === 'velocity' || mode === 'dual_pol_cc')) {
+                    clearTimeout(openGeoMoveTimer);
+                    openGeoMoveTimer = setTimeout(() => {
+                        this.renderRadarFrame(this.radarIndex || 0);
+                    }, 350);
+                }
             });
         }
 
@@ -2976,14 +3096,15 @@ class OperationsMap {
             // Fetch live telemetry for this specific station
             const liveRes = await fetch(`/api/weather/live?lat=${st.lat}&lon=${st.lon}`);
             const liveData = await liveRes.json();
-            const om = liveData.open_meteo || {};
+            const norm = window._normalizeWeatherTelemetry ? window._normalizeWeatherTelemetry(liveData) : (liveData.open_meteo || {});
+            const om = norm;
             const ow = liveData.open_weather || {};
 
-            let tempStr = om.temperature_c !== undefined && om.temperature_c !== null ? `${om.temperature_c}°C (${om.temperature_f || Math.round(om.temperature_c * 9/5 + 32)}°F)` : (ow.temp !== undefined ? `${ow.temp}°C` : '--');
-            let windStr = om.wind_speed_kmh !== undefined && om.wind_speed_kmh !== null ? `${om.wind_speed_kmh} km/h (GUST: ${om.wind_gusts_kmh || om.wind_speed_kmh} km/h) ${om.wind_direction_compass || ''}` : '--';
+            let tempStr = om.temperature_c !== undefined && om.temperature_c !== null ? `${om.temperature_c}°C (${Math.round(om.temperature_c * 9/5 + 32)}°F)` : (ow.temp !== undefined ? `${ow.temp}°C` : '--');
+            let windStr = om.wind_speed_kmh !== undefined && om.wind_speed_kmh !== null ? `${om.wind_speed_kmh} km/h${om.wind_gusts_kmh ? ` (GUST: ${om.wind_gusts_kmh} km/h)` : ''} ${om.wind_direction_compass || ''}`.trim() : '--';
             let baroStr = om.surface_pressure_hpa !== undefined && om.surface_pressure_hpa !== null ? `${om.surface_pressure_hpa} hPa` : (ow.pressure_hpa ? `${ow.pressure_hpa} hPa` : '--');
             let humStr = om.relative_humidity !== undefined && om.relative_humidity !== null ? `${om.relative_humidity}%` : (ow.humidity !== undefined ? `${ow.humidity}%` : '--');
-            let condStr = om.weather_description || ow.weather_desc || 'Active Convective Telemetry';
+            let condStr = om.weather_description || ow.weather_desc || 'Live Telemetrie aktiv';
 
             if (telemetryBanner) {
                 telemetryBanner.innerHTML = `
@@ -3080,12 +3201,12 @@ class OperationsMap {
             if (listContainer) listContainer.innerHTML = '';
 
             let weatherStr = "WEATHER: DATA READY";
-            if (weatherData.open_weather && weatherData.open_weather.temp !== undefined) {
+            const normCamWx = window._normalizeWeatherTelemetry ? window._normalizeWeatherTelemetry(weatherData) : (weatherData.open_meteo || {});
+            if (normCamWx && normCamWx.temperature_c !== undefined && normCamWx.temperature_c !== null) {
+                weatherStr = `${normCamWx.weather_description || 'Sky'} | TEMP: ${normCamWx.temperature_c}°C | FEUCHTE: ${normCamWx.relative_humidity ?? '--'}% | WIND: ${normCamWx.wind_speed_kmh ?? '--'} km/h | BARO: ${normCamWx.surface_pressure_hpa ?? '--'} hPa`;
+            } else if (weatherData.open_weather && weatherData.open_weather.temp !== undefined) {
                 const ow = weatherData.open_weather;
                 weatherStr = `${ow.weather_desc || 'Sky'} | ${ow.temp}°C | HUMIDITY: ${ow.humidity}% | BARO: ${ow.pressure_hpa} hPa`;
-            } else if (weatherData.open_meteo && weatherData.open_meteo.temperature_c !== undefined) {
-                const om = weatherData.open_meteo;
-                weatherStr = `TEMP: ${om.temperature_c}°C | WIND: ${om.wind_speed_kmh} km/h (GUST: ${om.wind_gusts_kmh}) | BARO: ${om.surface_pressure_hpa} hPa`;
             }
 
             if (cams.length > 0) {
@@ -3493,20 +3614,51 @@ class OperationsMap {
         }
     }
 
+    _getNearestOpenGeoLayers(suffix, maxCount = 12) {
+        const entries = Object.entries(OPENGEO_NEXRAD_SITES);
+        const filtered = suffix === 'bdhc' ? entries.filter(([s]) => !OPENGEO_NO_BDHC.has(s)) : entries;
+        const c = this.map ? this.map.getCenter() : { lat: 38.5, lng: -97.0 };
+        const inNorthAmerica = (c.lat >= 15 && c.lat <= 72 && c.lng >= -170 && c.lng <= -52);
+        if (!inNorthAmerica) {
+            // Balanced CONUS storm-corridor hubs if viewport is outside North America
+            const hubs = ['kfws', 'ktlx', 'kftg', 'kddc', 'kict', 'keax', 'klot', 'klsx', 'kffc', 'kmob', 'kewx', 'khgx'];
+            return hubs.filter(s => !(suffix === 'bdhc' && OPENGEO_NO_BDHC.has(s))).map(s => `${s}:${s}_${suffix}`).join(',');
+        }
+        const z = this.map ? this.map.getZoom() : 5;
+        if (z <= 4) {
+            // Broad nationwide sample across US hubs so CONUS radar stays populated when zoomed out
+            const hubs = ['kfws', 'ktlx', 'kftg', 'kict', 'klot', 'kffc', 'kmob', 'klwx', 'kbox', 'kphx', 'kmux', 'ksea'];
+            const extra = filtered
+                .sort((a, b) => ((a[1][0] - c.lat) ** 2 + (a[1][1] - c.lng) ** 2) - ((b[1][0] - c.lat) ** 2 + (b[1][1] - c.lng) ** 2))
+                .slice(0, 6)
+                .map(([s]) => s);
+            const merged = Array.from(new Set([...extra, ...hubs])).slice(0, maxCount);
+            return merged.filter(s => !(suffix === 'bdhc' && OPENGEO_NO_BDHC.has(s))).map(s => `${s}:${s}_${suffix}`).join(',');
+        }
+        const nearest = filtered
+            .sort((a, b) => ((a[1][0] - c.lat) ** 2 + (a[1][1] - c.lng) ** 2) - ((b[1][0] - c.lat) ** 2 + (b[1][1] - c.lng) ** 2))
+            .slice(0, maxCount)
+            .map(([s]) => `${s}:${s}_${suffix}`);
+        return nearest.join(',');
+    }
+
     _applyRadarWmsLayer(wmsUrl, wmsLayerName, provTag, attribution, maxZoom = 18) {
         const tsBucket = Math.floor(Date.now() / 30000);
-        if (this.radarLayer || this.radarLayerPrev || this.noaaRadarLayer) {
+        if (this.radarLayer || this.radarLayerPrev) {
             if (this.radarLayer && this.map.hasLayer(this.radarLayer)) { this.map.removeLayer(this.radarLayer); this.radarLayer = null; }
             if (this.radarLayerPrev && this.map.hasLayer(this.radarLayerPrev)) { this.map.removeLayer(this.radarLayerPrev); this.radarLayerPrev = null; }
-            if (this.noaaRadarLayer && this.map.hasLayer(this.noaaRadarLayer)) { this.map.removeLayer(this.noaaRadarLayer); this.noaaRadarLayer = null; }
         }
         if (this.activeWmsLayer && this.map.hasLayer(this.activeWmsLayer) &&
             this.activeWmsLayer._wmsUrl === wmsUrl && this.activeWmsLayer._currentLayerName === wmsLayerName) {
             this.activeWmsLayer.setParams({ _ts: tsBucket });
         } else {
-            this.cleanRadarLayers();
+            if (this.activeWmsLayer && this.map.hasLayer(this.activeWmsLayer)) {
+                this.map.removeLayer(this.activeWmsLayer);
+                this.activeWmsLayer = null;
+            }
             const wms = L.tileLayer.wms(wmsUrl, {
                 layers: wmsLayerName,
+                styles: '',
                 format: 'image/png',
                 transparent: true,
                 opacity: this.radarOpacity || 0.85,
@@ -3613,30 +3765,30 @@ class OperationsMap {
             return;
         }
 
-        // NOAA NEXRAD & TDWR & MRMS OpenGeo WMS modes (Real Velocity, Dual-Pol BDHC, Precip Type, Composite QCD)
+        // NOAA NEXRAD & TDWR & MRMS OpenGeo WMS modes (Real Per-Site Velocity, Dual-Pol BDHC, Precip Type, Composite QCD)
         const isNoaaSuite = (prov === 'nexrad' || prov === 'nexrad_l2' || prov === 'nexrad_l3' || prov === 'tdwr' || prov === 'noaa_mrms');
         if (isNoaaSuite && (
             mode === 'velocity' ||
-            mode === 'dual_pol_cc' ||
-            mode === 'differential_z' ||
+            mode === 'dual_pol_cc' || mode === 'l3_cc' ||
+            mode === 'differential_z' || mode === 'l3_zdr' ||
             (prov === 'nexrad_l2' && mode === 'composite') ||
             (prov === 'tdwr' && mode === 'composite')
         )) {
-            let noaaWmsLayer = 'radar_reflectivity';
+            let noaaWmsLayer = 'conus:conus_bref_qcd';
             if (mode === 'velocity') {
-                noaaWmsLayer = 'radar_velocity';
-                hudStatus = '💨 NOAA NEXRAD DOPPLER BASE VELOCITY (ECHTDATEN)';
-            } else if (mode === 'dual_pol_cc') {
-                noaaWmsLayer = 'radar_bdhc';
+                noaaWmsLayer = this._getNearestOpenGeoLayers('sr_bvel', 12);
+                hudStatus = '💨 NOAA NEXRAD DOPPLER BASE VELOCITY (SR-BVEL ECHTDATEN)';
+            } else if (mode === 'dual_pol_cc' || mode === 'l3_cc') {
+                noaaWmsLayer = this._getNearestOpenGeoLayers('bdhc', 12);
                 hudStatus = '🔬 NOAA DUAL-POL HYDROMETEOR KLASSIFIKATION (BDHC)';
-            } else if (mode === 'differential_z') {
+            } else if (mode === 'differential_z' || mode === 'l3_zdr') {
                 noaaWmsLayer = 'conus:conus_pcpn_typ';
                 hudStatus = '🧊 NOAA MRMS PRECIP TYPE / HAGEL-REGEN MIX';
             } else if (prov === 'nexrad_l2') {
                 noaaWmsLayer = 'conus:conus_cref_qcd';
                 hudStatus = '🇺🇸 NOAA NEXRAD LEVEL-II COMPOSITE QCD';
             } else if (prov === 'tdwr') {
-                noaaWmsLayer = 'radar_reflectivity';
+                noaaWmsLayer = 'conus:conus_bref_qcd';
                 hudStatus = '✈️ NOAA TDWR / NWS BASE REFLECTIVITY';
             }
             this._applyRadarWmsLayer('https://opengeo.ncep.noaa.gov/geoserver/ows', noaaWmsLayer, 'noaa_opengeo', 'NOAA / NCEP OpenGeo', 16);
@@ -3909,14 +4061,14 @@ class OperationsMap {
                 <span style="background:#fd9500;color:#000;">55 kft</span>
                 <span style="background:#fd0000;color:#fff;">65+ kft</span>
             `;
-        } else if (mode === 'dual_pol_cc') {
+        } else if (mode === 'dual_pol_cc' || mode === 'l3_cc') {
             scaleEl.innerHTML = `
                 <span style="background:#3b82f6;color:#fff;">0.70 Nicht-Met</span>
                 <span style="background:#22c55e;color:#000;">0.85 Biologisch</span>
                 <span style="background:#eab308;color:#000;">0.92 Hagel</span>
                 <span style="background:#ef4444;color:#fff;">0.98+ Regen/Schnee</span>
             `;
-        } else if (mode === 'differential_z') {
+        } else if (mode === 'differential_z' || mode === 'l3_zdr') {
             scaleEl.innerHTML = `
                 <span style="background:#22c55e;color:#000;">Regen</span>
                 <span style="background:#06b6d4;color:#000;">Schnee</span>
@@ -4177,7 +4329,7 @@ class OperationsMap {
         try {
             const res = await fetch(`/api/weather/live?lat=${lat}&lon=${lon}`).catch(() => null);
             const data = res && res.ok ? await res.json().catch(() => ({})) : {};
-            const om = data.open_meteo || {};
+            const om = window._normalizeWeatherTelemetry ? window._normalizeWeatherTelemetry(data) : (data.open_meteo || {});
             const ow = data.open_weather || {};
             const merged = Object.assign({}, extraData);
 
@@ -5467,8 +5619,9 @@ class OperationsMap {
             const d = await r.json();
             this.cyberOutagesLayer.clearLayers();
             const outages = Array.isArray(d.outages) ? d.outages : [];
+            const censorship = Array.isArray(d.censorship) ? d.censorship : [];
             const tag = document.getElementById('cyber-outages-count-tag');
-            if (tag) tag.innerText = outages.length + (d.censorship ? d.censorship.length : 0);
+            if (tag) tag.innerText = outages.length + censorship.length;
             outages.forEach(o => {
                 const cc = String(o.entityCode || '').toUpperCase().slice(0, 2);
                 const coords = CC_CENTROIDS[cc];
@@ -5477,6 +5630,19 @@ class OperationsMap {
                 L.circleMarker(coords, {
                     radius: 8, color: '#fda4af', weight: 1.5, fillColor: col, fillOpacity: 0.7
                 }).bindPopup(`<div style="font-family:var(--font-mono);font-size:11px;"><b style="color:#fb7185;">🚨 IODA INTERNET OUTAGE (${esc(o.entityCode)})</b><br/>Entity: ${esc(o.entityName)} (${esc(o.entityType)})<br/>Signal: ${esc(o.datasource)} // Level: <b>${esc(o.level)}</b><br/><small>Feodo Active Botnet C2s: ${esc(d.botnet_total || 0)}</small></div>`)
+                  .addTo(this.cyberOutagesLayer);
+            });
+            // Also plot OONI censorship anomalies by country centroid when present
+            const ooniByCc = new Map();
+            censorship.forEach(c => {
+                const cc = String(c.cc || '').toUpperCase().slice(0, 2);
+                if (CC_CENTROIDS[cc]) ooniByCc.set(cc, (ooniByCc.get(cc) || 0) + 1);
+            });
+            ooniByCc.forEach((cnt, cc) => {
+                const coords = CC_CENTROIDS[cc];
+                L.circleMarker([coords[0] + 0.8, coords[1] + 0.8], {
+                    radius: 6, color: '#fb7185', weight: 1.2, fillColor: '#be123c', fillOpacity: 0.65
+                }).bindPopup(`<div style="font-family:var(--font-mono);font-size:11px;"><b style="color:#fb7185;">🛡️ OONI CENSORSHIP ANOMALIES (${esc(cc)})</b><br/>Detected Probes: <b>${cnt}</b><br/><small>Feodo Active Botnet C2s: ${esc(d.botnet_total || 0)}</small></div>`)
                   .addTo(this.cyberOutagesLayer);
             });
         } catch (_) {}
@@ -8000,32 +8166,24 @@ class OperationsMap {
     // =========================================================================
 
     enableNoaaRadar(enable) {
-        this.cleanRadarLayers();
+        if (!this.map) return;
+        if (this.noaaRadarLayer && this.map.hasLayer(this.noaaRadarLayer)) {
+            this.map.removeLayer(this.noaaRadarLayer);
+            this.noaaRadarLayer = null;
+        }
         if (enable) {
-            this.activeRadarProvider = 'nexrad';
-            const radarProvSelect = document.getElementById('select-radar-provider');
-            if (radarProvSelect) {
-                radarProvSelect.value = 'nexrad';
-                if (radarProvSelect.refreshCopyPastable) radarProvSelect.refreshCopyPastable();
-            }
-            this.updateRadarModesForProvider('nexrad');
-            const topRadar = document.getElementById('layer-radar');
-            const sideRadar = document.getElementById('side-layer-radar');
-            if (topRadar) topRadar.checked = true;
-            if (sideRadar) sideRadar.checked = true;
-            clearInterval(this.radarTimer);
-            this.radarTimer = null;
-            this.renderRadarFrame(0);
-        } else {
-            this.activeRadarProvider = 'rainviewer';
-            const radarProvSelect = document.getElementById('select-radar-provider');
-            if (radarProvSelect) {
-                radarProvSelect.value = 'rainviewer';
-                if (radarProvSelect.refreshCopyPastable) radarProvSelect.refreshCopyPastable();
-            }
-            this.updateRadarModesForProvider('rainviewer');
-            this.renderRadarFrame(this.radarIndex || 0);
-            if (this.radarPlaying) this.playRadarLoop();
+            // Bounded CONUS Base Reflectivity overlay so RainViewer Global works in Europe/World while NOAA CONUS radar also displays in USA
+            this.noaaRadarLayer = L.tileLayer.wms('https://opengeo.ncep.noaa.gov/geoserver/ows', {
+                layers: 'conus:conus_bref_qcd',
+                styles: '',
+                format: 'image/png',
+                transparent: true,
+                opacity: this.noaaRadarOpacity || 0.82,
+                zIndex: 22,
+                maxZoom: 16,
+                bounds: [[18, -135], [56, -55]],
+                attribution: 'NOAA / NWS OpenGeo'
+            }).addTo(this.map);
         }
     }
 
@@ -8037,6 +8195,10 @@ class OperationsMap {
         if (topRadar) topRadar.checked = true;
         if (sideRadar) sideRadar.checked = true;
         this.enableNoaaRadar(true);
+        const keepMode = ['composite', 'velocity', 'dual_pol_cc', 'differential_z', 'echo_tops', 'rain_rate', 'dbz'].includes(this.activeRadarMode)
+            ? this.activeRadarMode
+            : 'composite';
+        this.setRadarProvider('nexrad_l3', keepMode, false);
 
         const topStns = document.getElementById('layer-noaa-stations');
         const sideStns = document.getElementById('side-layer-noaa-stations');
@@ -9073,12 +9235,12 @@ window.fetchStationLiveWeather = async function(stId, lat, lon, subType = '') {
     try {
         const res = await fetch(`/api/weather/live?lat=${lat}&lon=${lon}`);
         const data = await res.json();
-        const om = data.open_meteo || {};
+        const om = window._normalizeWeatherTelemetry ? window._normalizeWeatherTelemetry(data) : (data.open_meteo || {});
         const ow = data.open_weather || {};
         const temp = ow.temp !== undefined ? ow.temp : om.temperature_c;
         const desc = ow.weather_desc || om.weather_description || "Normal/Gemessen";
-        const wind = om.wind_speed_kmh !== undefined ? om.wind_speed_kmh : "N/A";
-        const gusts = om.wind_gusts_kmh !== undefined ? om.wind_gusts_kmh : "N/A";
+        const wind = om.wind_speed_kmh !== undefined && om.wind_speed_kmh !== null ? om.wind_speed_kmh : "N/A";
+        const gusts = om.wind_gusts_kmh !== undefined && om.wind_gusts_kmh !== null ? om.wind_gusts_kmh : "N/A";
         const baro = om.surface_pressure_hpa || ow.pressure_hpa || "1013";
         const hum = om.relative_humidity || ow.humidity || "N/A";
 

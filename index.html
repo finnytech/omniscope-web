@@ -159,7 +159,7 @@
     <link rel="apple-touch-icon" sizes="192x192" href="assets/icon-192.png?v=2.6.2" />
     <!-- Leaflet CSS -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <link rel="stylesheet" href="css/cyberpunk.css?v=2.9.4" />
+    <link rel="stylesheet" href="css/cyberpunk.css?v=2.9.5" />
 </head>
 <body>
     <!-- Top Operations Header -->
@@ -244,11 +244,8 @@
 
     <!-- Subbar: Real-Time Layer Toggles, Master Timeline & Coordinates HUD -->
     <div class="ops-subbar">
-        <!-- IMMUTABLE FIXED RESET BUTTON OVER MON-01 -->
-        <div class="fixed-monitors-reset-bar" style="display:inline-flex;align-items:center;margin-right:10px;padding-right:10px;border-right:1px solid #334155;flex-shrink:0;">
-            <button id="btn-reset-top-monitors-bar" class="ops-btn" onclick="window.resetMonitorsLayout && window.resetMonitorsLayout()" style="background:#0284c7;color:#ffffff;border:1px solid #38bdf8;box-shadow:0 0 10px rgba(56,189,248,0.5);font-weight:800;padding:3px 12px;font-size:0.75rem;cursor:pointer;letter-spacing:0.5px;display:flex;align-items:center;gap:6px;border-radius:3px;" title="Instantly restore MON-01 & MON-02 50/50 split"><span>📐</span><span data-i18n="btn_reset_monitors">RESET MONITORS</span></button>
-        </div>
         <div class="layer-toggles">
+            <button id="btn-reset-top-monitors-bar" class="ops-btn" onclick="window.resetMonitorsLayout && window.resetMonitorsLayout()" style="background:rgba(2,132,199,0.28);color:#38bdf8;border:1px solid #38bdf8;font-weight:800;padding:2px 8px;font-size:0.68rem;cursor:pointer;letter-spacing:0.4px;display:inline-flex;align-items:center;gap:4px;border-radius:3px;flex-shrink:0;" title="Instantly restore MON-01 & MON-02 50/50 split"><span>📐</span><span data-i18n="btn_reset_monitors">RESET MONITORS</span></button>
             <span style="font-weight:700;color:#fff;" data-i18n="map_layers_header">MAP LAYERS:</span>
             <label><input type="checkbox" id="layer-radar" checked />Doppler Radar (RainViewer)</label>
             <label style="color:#22c55e;font-weight:700;"><input type="checkbox" id="layer-traffic" checked />🚦 Live Traffic (Google Maps / Stau-Watcher)</label>
@@ -2381,18 +2378,18 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 
     <!-- OmniScope Web Serverless Client-Side Bridge -->
-    <script src="js/web_bridge.js?v=2.9.4"></script>
+    <script src="js/web_bridge.js?v=2.9.5"></script>
 
     <script src="js/audio.js?v=7.4"></script>
     <script src="js/ram_cleaner.js?v=7.4"></script>
-    <script src="js/player.js?v=2.9.4"></script>
+    <script src="js/player.js?v=2.9.5"></script>
     <script src="js/globe.js?v=7.4"></script>
-    <script src="js/map.js?v=2.9.4"></script>
+    <script src="js/map.js?v=2.9.5"></script>
     <script src="js/i18n.js?v=2.9.4"></script>
     <script src="js/settings.js?v=7.4"></script>
     <script src="js/app.js?v=2.9.4"></script>
-    <script src="js/upgrade.js?v=2.9.4"></script>
-    <script src="js/tv_multiview.js?v=2.9.4"></script>
+    <script src="js/upgrade.js?v=2.9.5"></script>
+    <script src="js/tv_multiview.js?v=2.9.5"></script>
 
     <!-- ========================================================================= -->
     <!-- 115-LANGUAGE SYSTEM SETTINGS & CONFIGURATION MODAL                        -->

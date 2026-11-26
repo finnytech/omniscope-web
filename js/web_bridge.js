@@ -323,15 +323,39 @@ async function handleBridgeWeatherRadar(urlStr) {
   let effectiveWmsLayer = prov.wms_layer || "";
 
   // Dynamic mode-aware routing
+  const OPENGEO_HUBS_BVEL = "kfws:kfws_sr_bvel,ktlx:ktlx_sr_bvel,kftg:kftg_sr_bvel,kddc:kddc_sr_bvel,kict:kict_sr_bvel,keax:keax_sr_bvel,klot:klot_sr_bvel,klsx:klsx_sr_bvel,kffc:kffc_sr_bvel,kmob:kmob_sr_bvel,kewx:kewx_sr_bvel,khgx:khgx_sr_bvel";
+  const OPENGEO_HUBS_BDHC = "kfws:kfws_bdhc,ktlx:ktlx_bdhc,kftg:kftg_bdhc,kddc:kddc_bdhc,kict:kict_bdhc,keax:keax_bdhc,klot:klot_bdhc,klsx:klsx_bdhc,kffc:kffc_bdhc,kmob:kmob_bdhc,kewx:kewx_bdhc,khgx:khgx_bdhc";
   if (p === "nexrad" || p === "nexrad_l2" || p === "nexrad_l3" || p === "tdwr") {
-    if (m === "echo_tops") {
+    if (m === "velocity") {
+      effectiveWmsUrl = "https://opengeo.ncep.noaa.gov/geoserver/ows";
+      effectiveWmsLayer = OPENGEO_HUBS_BVEL;
+      effectiveTileUrl = "";
+    } else if (m === "dual_pol_cc" || m === "l3_cc") {
+      effectiveWmsUrl = "https://opengeo.ncep.noaa.gov/geoserver/ows";
+      effectiveWmsLayer = OPENGEO_HUBS_BDHC;
+      effectiveTileUrl = "";
+    } else if (m === "differential_z" || m === "l3_zdr") {
+      effectiveWmsUrl = "https://opengeo.ncep.noaa.gov/geoserver/ows";
+      effectiveWmsLayer = "conus:conus_pcpn_typ";
+      effectiveTileUrl = "";
+    } else if (m === "echo_tops") {
       effectiveTileUrl = "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-eet-900913/{z}/{x}/{y}.png";
     } else if (m === "rain_rate") {
       effectiveTileUrl = "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/q2-n1p-900913/{z}/{x}/{y}.png";
+    } else if (m === "dbz") {
+      effectiveTileUrl = "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/q2-hsr-900913/{z}/{x}/{y}.png";
     } else if (m === "satellite_ir") {
       effectiveTileUrl = "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/goes-east-ir-4km-900913/{z}/{x}/{y}.png";
     } else if (m === "satellite_vis") {
       effectiveTileUrl = "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/goes-east-vis-1km-900913/{z}/{x}/{y}.png";
+    } else if (p === "nexrad_l2") {
+      effectiveWmsUrl = "https://opengeo.ncep.noaa.gov/geoserver/ows";
+      effectiveWmsLayer = "conus:conus_cref_qcd";
+      effectiveTileUrl = "";
+    } else if (p === "tdwr") {
+      effectiveWmsUrl = "https://opengeo.ncep.noaa.gov/geoserver/ows";
+      effectiveWmsLayer = "conus:conus_bref_qcd";
+      effectiveTileUrl = "";
     } else {
       effectiveTileUrl = "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png";
     }
