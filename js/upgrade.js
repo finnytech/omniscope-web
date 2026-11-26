@@ -58,9 +58,24 @@
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const fmt = (v, d = 1) => (v == null || isNaN(v)) ? '–' : Number(v).toFixed(d);
     async function jget(url, signal) {
+        const isCacheable = url.includes('/api/v2/health') || url.includes('/api/v2/kp') || url.includes('/api/v2/grid');
+        const cKey = isCacheable ? `omni_v2_${url}` : null;
+        if (cKey) {
+            try {
+                const raw = sessionStorage.getItem(cKey);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (parsed && (Date.now() - parsed.ts) < 60000) return parsed.data;
+                }
+            } catch (_) {}
+        }
         const r = await fetch(url, { signal });
         if (!r.ok) throw new Error(url + ' -> HTTP ' + r.status);
-        return r.json();
+        const data = await r.json();
+        if (cKey && data) {
+            try { sessionStorage.setItem(cKey, JSON.stringify({ ts: Date.now(), data })); } catch (_) {}
+        }
+        return data;
     }
     function audit(action, target, lat, lon, detail) {
         try {
@@ -449,6 +464,7 @@
         renderPanel();
 
         async function pollOps() {
+            if (document.hidden) return;
             try {
                 const t = await jget(`${API}/threat`);
                 const cols = ['', '#22c55e', '#eab308', '#f97316', '#ef4444', '#b91c1c'];
@@ -485,7 +501,7 @@
                 if (sumEl && h?.total != null) sumEl.textContent = `${h.up}/${h.total} ONLINE`;
             } catch (e) { }
         }
-        pollOps(); setInterval(pollOps, 180000);
+        pollOps(); setInterval(pollOps, 180000 + Math.floor(Math.random() * 15000));
 
         // ---------------- SITREP Dossier Export (Feature 07) ---------------------------------
         const btnSitrep = document.getElementById('nx-btn-sitrep');

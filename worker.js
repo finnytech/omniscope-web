@@ -465,12 +465,189 @@ function _getLoadMetrics() {
 
 function _getEdgeCacheTtl(pathname) {
   if (pathname === "/api/telemetry/iss") return 15;
-  if (pathname === "/api/telemetry/chasers" || pathname === "/api/chaser-cams" || pathname === "/api/telemetry/flights" || pathname === "/api/aviation/military" || pathname === "/api/telemetry/events") return 30;
-  if (pathname === "/api/radarhub" || pathname === "/api/dow-live" || pathname === "/api/spotter-reports" || pathname === "/api/telemetry/aprs" || pathname === "/api/telemetry/vessels" || pathname === "/api/maritime/baltic-ais") return 45;
-  if (pathname.startsWith("/api/weather/") || pathname === "/api/storms" || pathname === "/api/seismic" || pathname === "/api/space-weather" || pathname === "/api/space/weather") return 60;
-  if (pathname === "/api/webcams" || pathname.startsWith("/api/cameras") || pathname === "/api/disasters/eonet" || pathname === "/api/disasters/gdacs" || pathname === "/api/telemetry/firms" || pathname === "/api/cyber/outages") return 180;
-  if (pathname === "/api/cyber/cables" || pathname === "/api/cyber/landing-points" || pathname === "/api/cyber/tor-relays" || pathname === "/api/rf/kiwisdr" || pathname === "/api/space/satellites") return 600;
+  if (pathname === "/api/telemetry/chasers" || pathname === "/api/chaser-cams" || pathname === "/api/telemetry/flights" || pathname === "/api/aviation/military" || pathname === "/api/telemetry/events") return 45;
+  if (pathname === "/api/radarhub" || pathname === "/api/dow-live" || pathname === "/api/spotter-reports" || pathname === "/api/telemetry/aprs" || pathname === "/api/telemetry/vessels" || pathname === "/api/maritime/baltic-ais") return 60;
+  if (pathname === "/api/v2/health" || pathname === "/api/v2/kp" || pathname === "/api/v2/grid/de" || pathname === "/api/v2/threat" || pathname === "/api/v2/dwd-warnings" || pathname === "/api/v2/report/sitrep") return 90;
+  if (pathname.startsWith("/api/weather/") || pathname === "/api/weather" || pathname === "/api/storms" || pathname === "/api/seismic" || pathname === "/api/space-weather" || pathname === "/api/space/weather") return 90;
+  if (pathname === "/api/webcams" || pathname.startsWith("/api/cameras") || pathname === "/api/disasters/eonet" || pathname === "/api/disasters/gdacs" || pathname === "/api/telemetry/firms" || pathname === "/api/cyber/outages" || pathname.startsWith("/api/aviation/")) return 240;
+  if (pathname === "/api/cyber/cables" || pathname === "/api/cyber/landing-points" || pathname === "/api/cyber/tor-relays" || pathname === "/api/rf/kiwisdr" || pathname === "/api/space/satellites" || pathname === "/api/geology/volcanoes" || pathname === "/api/volcanoes") return 900;
+  return 90;
+}
+
+const _UPSTREAM_STALE_MAP = new Map();
+const _INFLIGHT_MAP = new Map();
+const _PROVIDER_COOLDOWN = new Map();
+
+function _getProviderUpstreamTtl(host, pathname = "") {
+  if (host.includes("wheretheiss.at")) return 20;
+  if (host.includes("api.weather.gov")) return pathname.includes("/count") || pathname.includes("/stations") ? 90 : 60;
+  if (host.includes("open-meteo.com")) return 120;
+  if (host.includes("rainviewer.com")) return 90;
+  if (host.includes("swpc.noaa.gov")) return 120;
+  if (host.includes("brightsky.dev")) return 120;
+  if (host.includes("earthquake.usgs.gov")) return 60;
+  if (host.includes("opensky-network.org")) return 45;
+  if (host.includes("eonet.gsfc.nasa.gov") || host.includes("ssd-api.jpl.nasa.gov") || host.includes("gdacs.org")) return 240;
+  if (host.includes("onionoo.torproject.org") || host.includes("submarinecablemap.com") || host.includes("volcanoes.usgs.gov")) return 600;
   return 60;
+}
+
+async function safeUpstreamFetch(targetUrl, opts = {}) {
+  const { timeoutMs = 5000, cacheTtlSec = null, headers: customHeaders = {}, method = "GET", ...rest } = opts;
+  let u;
+  try { u = new URL(targetUrl); } catch (_) { u = null; }
+  const host = u ? u.hostname : "unknown";
+  const path = u ? u.pathname : "";
+  const now = Date.now();
+  const load = _getLoadMetrics();
+  const baseTtl = cacheTtlSec != null ? cacheTtlSec : _getProviderUpstreamTtl(host, path);
+  const effectiveTtl = Math.max(10, Math.round(baseTtl * (load.scale > 1 ? load.scale : 1)));
+  const staleKey = `${method}:${targetUrl}`;
+
+  // 1. Check active provider cooldown (prevents piling onto 429/403 IP bans)
+  const cooldown = _PROVIDER_COOLDOWN.get(host);
+  if (cooldown && now < cooldown.untilTs) {
+    const stale = _UPSTREAM_STALE_MAP.get(staleKey);
+    if (stale && now - stale.ts < 3600000) {
+      return new Response(stale.bodyText, {
+        status: stale.status,
+        headers: {
+          "Content-Type": stale.contentType,
+          "X-Omni-Upstream-Shield": "COOLDOWN-STALE",
+          "X-Omni-Provider-Host": host
+        }
+      });
+    }
+  }
+
+  // 2. Fresh in-isolate cache hit
+  const existing = method === "GET" ? _UPSTREAM_STALE_MAP.get(staleKey) : null;
+  if (existing && (now - existing.ts) < effectiveTtl * 1000) {
+    return new Response(existing.bodyText, {
+      status: existing.status,
+      headers: {
+        "Content-Type": existing.contentType,
+        "X-Omni-Upstream-Shield": "MEMORY-HIT",
+        "X-Omni-Provider-Host": host
+      }
+    });
+  }
+
+  // 3. Coalesce identical concurrent in-flight misses
+  if (method === "GET" && _INFLIGHT_MAP.has(staleKey)) {
+    const shared = await _INFLIGHT_MAP.get(staleKey);
+    return new Response(shared.bodyText, { status: shared.status, headers: new Headers(shared.headers) });
+  }
+
+  const execFetch = async () => {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), timeoutMs);
+    const mergedHeaders = {
+      "User-Agent": "OmniScopeOSINT/2.9.9 (+https://omniscope-web.pages.dev)",
+      "Accept": "application/geo+json, application/json;q=0.9, */*;q=0.8",
+      ...customHeaders
+    };
+    try {
+      const res = await fetch(targetUrl, {
+        method,
+        headers: mergedHeaders,
+        signal: ctl.signal,
+        cf: { cacheTtl: effectiveTtl, cacheEverything: true },
+        ...rest
+      });
+
+      if (res.status === 429 || res.status === 403 || res.status >= 500) {
+        const raRaw = parseInt(res.headers.get("retry-after") || "0", 10);
+        const prev = _PROVIDER_COOLDOWN.get(host) || { strikes: 0 };
+        const strikes = Math.min(4, prev.strikes + 1);
+        const backoffSec = (raRaw > 0 && raRaw <= 600) ? raRaw : Math.min(300, 45 * strikes);
+        _PROVIDER_COOLDOWN.set(host, { untilTs: Date.now() + backoffSec * 1000, strikes, reason: `HTTP ${res.status}` });
+
+        const stale = _UPSTREAM_STALE_MAP.get(staleKey);
+        if (stale && (Date.now() - stale.ts) < 3600000) {
+          return {
+            bodyText: stale.bodyText,
+            status: stale.status,
+            headers: {
+              "Content-Type": stale.contentType,
+              "X-Omni-Upstream-Shield": `STALE-ON-${res.status}`,
+              "X-Omni-Provider-Host": host
+            }
+          };
+        }
+      } else if (res.ok) {
+        _PROVIDER_COOLDOWN.delete(host);
+      }
+
+      const contentType = res.headers.get("content-type") || "application/octet-stream";
+      const isTextCacheable = res.ok && method === "GET" && /(json|text|xml|csv|javascript)/i.test(contentType);
+      if (isTextCacheable) {
+        const bodyText = await res.text();
+        if (bodyText.length <= 4 * 1024 * 1024) {
+          if (_UPSTREAM_STALE_MAP.size >= 120) {
+            const oldestKey = _UPSTREAM_STALE_MAP.keys().next().value;
+            if (oldestKey) _UPSTREAM_STALE_MAP.delete(oldestKey);
+          }
+          _UPSTREAM_STALE_MAP.set(staleKey, { ts: Date.now(), status: res.status, contentType, bodyText });
+        }
+        return {
+          bodyText,
+          status: res.status,
+          headers: Object.fromEntries(res.headers.entries())
+        };
+      }
+      const ab = await res.arrayBuffer();
+      return {
+        bodyText: ab,
+        status: res.status,
+        headers: Object.fromEntries(res.headers.entries())
+      };
+    } catch (err) {
+      const stale = _UPSTREAM_STALE_MAP.get(staleKey);
+      if (stale && (Date.now() - stale.ts) < 3600000) {
+        return {
+          bodyText: stale.bodyText,
+          status: stale.status,
+          headers: {
+            "Content-Type": stale.contentType,
+            "X-Omni-Upstream-Shield": "STALE-ON-ERROR",
+            "X-Omni-Provider-Host": host
+          }
+        };
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  if (method === "GET") {
+    const p = execFetch().finally(() => _INFLIGHT_MAP.delete(staleKey));
+    _INFLIGHT_MAP.set(staleKey, p);
+    const out = await p;
+    return new Response(out.bodyText, { status: out.status, headers: new Headers(out.headers) });
+  }
+  const out = await execFetch();
+  return new Response(out.bodyText, { status: out.status, headers: new Headers(out.headers) });
+}
+
+function _canonicalizeApiCacheUrl(url, pathname) {
+  const c = new URL(url.toString());
+  for (const drop of ["_", "t", "ts", "cb", "nocache", "rand", "session"]) {
+    c.searchParams.delete(drop);
+  }
+  if (pathname.startsWith("/api/weather")) {
+    for (const pKey of ["lat", "lon", "latitude", "longitude"]) {
+      if (c.searchParams.has(pKey)) {
+        const num = parseFloat(c.searchParams.get(pKey));
+        if (!isNaN(num)) c.searchParams.set(pKey, num.toFixed(2));
+      }
+    }
+  }
+  const sorted = [...c.searchParams.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  c.search = "";
+  for (const [k, v] of sorted) c.searchParams.append(k, v);
+  return c.toString();
 }
 
 async function handleApiWithEdgeCache(url, pathname, request, env, ctx) {
@@ -486,7 +663,7 @@ async function handleApiWithEdgeCache(url, pathname, request, env, ctx) {
   let cacheKey = null;
 
   if (!bypass && cacheStorage) {
-    cacheKey = new Request(url.toString(), { method: "GET" });
+    cacheKey = new Request(_canonicalizeApiCacheUrl(url, pathname), { method: "GET" });
     try {
       const hit = await cacheStorage.match(cacheKey);
       if (hit) {
@@ -501,15 +678,18 @@ async function handleApiWithEdgeCache(url, pathname, request, env, ctx) {
   }
 
   const res = await routeApiRequest(url, pathname, request, env);
-  const ttl = _getEdgeCacheTtl(pathname);
+  const baseTtl = _getEdgeCacheTtl(pathname);
+  const ttl = Math.max(baseTtl, baseTtl * (load.scale > 1 ? load.scale : 1));
 
   const outHeaders = new Headers(res.headers);
+  outHeaders.delete("Set-Cookie");
+  outHeaders.delete("Pragma");
   outHeaders.set("X-Omni-Edge-Cache", bypass ? "BYPASS" : "MISS");
   outHeaders.set("X-Omni-Load-State", load.state);
   outHeaders.set("X-Omni-Recommended-Scale", String(load.scale));
   outHeaders.set("X-Omni-Cloud-Node", "cloudflare");
   if (!bypass && res.status === 200) {
-    outHeaders.set("Cache-Control", `public, max-age=${ttl}, s-maxage=${ttl}, stale-while-revalidate=${ttl * 2}`);
+    outHeaders.set("Cache-Control", `public, max-age=${ttl}, s-maxage=${ttl}, stale-while-revalidate=${ttl * 3}`);
   }
 
   const finalRes = new Response(res.body, { status: res.status, statusText: res.statusText, headers: outHeaders });
@@ -580,11 +760,7 @@ async function handleWeather(url) {
 
 
 
-  const res = await fetch(omUrl, {
-
-    headers: { "User-Agent": "OmniScope-OSINT/2.0 (tactical@omniscope-web.pages.dev)" }
-
-  });
+  const res = await safeUpstreamFetch(omUrl, { timeoutMs: 6000, cacheTtlSec: 120 });
 
 
 
@@ -788,9 +964,7 @@ let chaserCache = { ts: 0, data: null };
 const CHASER_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 
 async function chaserFetchT(url, ms = 4000, init = {}) {
-  const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), ms);
-  try { return await fetch(url, { ...init, signal: ctl.signal }); } finally { clearTimeout(t); }
+  return safeUpstreamFetch(url, { timeoutMs: ms, ...init });
 }
 
 function chaserSlug(s) {
@@ -1623,9 +1797,11 @@ async function handleStorms() {
   try {
 
   const nwsUrl = "https://api.weather.gov/alerts/active?status=actual&message_type=alert";
-  const res = await fetch(nwsUrl, {
+  const res = await safeUpstreamFetch(nwsUrl, {
+    timeoutMs: 6500,
+    cacheTtlSec: 60,
     headers: {
-      "User-Agent": "OmniScope-OSINT/2.6 (tactical@omniscope-web.pages.dev)",
+      "User-Agent": "OmniScopeOSINT/2.9.9 (+https://omniscope-web.pages.dev)",
       "Accept": "application/geo+json"
     }
   });
@@ -1868,11 +2044,7 @@ async function handleSeismic(url) {
 
   const usgsUrl = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson";
 
-  const res = await fetch(usgsUrl, {
-
-    headers: { "User-Agent": "OmniScope-OSINT/2.0" }
-
-  });
+  const res = await safeUpstreamFetch(usgsUrl, { timeoutMs: 6000, cacheTtlSec: 60 });
 
 
 
@@ -1984,11 +2156,7 @@ async function handleSpaceWeather() {
 
   const swpcUrl = "https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json";
 
-  const res = await fetch(swpcUrl, {
-
-    headers: { "User-Agent": "OmniScope-OSINT/2.0" }
-
-  });
+  const res = await safeUpstreamFetch(swpcUrl, { timeoutMs: 5500, cacheTtlSec: 120 });
 
 
 
@@ -3478,13 +3646,13 @@ async function handleOceanBuoys(url) {
 
 async function handleSwpcXray(url) {
   try {
-    const res = await fetch('https://services.swpc.noaa.gov/json/goes/primary/xrays-6-hour.json', {
-      headers: { 'User-Agent': 'OmniScope-Edge/2.3' },
-      cf: { cacheTtl: 60, cacheEverything: true }
+    const res = await safeUpstreamFetch('https://services.swpc.noaa.gov/json/goes/primary/xrays-6-hour.json', {
+      timeoutMs: 5500,
+      cacheTtlSec: 120
     });
     if (res.ok) {
       const data = await res.json();
-      return jsonResponse(data, 200, { 'Cache-Control': 'public, max-age=60' });
+      return jsonResponse(data, 200, { 'Cache-Control': 'public, max-age=120' });
     }
   } catch (err) {}
   return jsonResponse([{ time_tag: new Date().toISOString(), flux: 1.2e-6, observed_flux: 1.2e-6, energy: '0.1-0.8nm' }]);
@@ -3492,9 +3660,9 @@ async function handleSwpcXray(url) {
 
 async function handleSwpcKp(url) {
   try {
-    const res = await fetch('https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json', {
-      headers: { 'User-Agent': 'OmniScope-Edge/2.3' },
-      cf: { cacheTtl: 120, cacheEverything: true }
+    const res = await safeUpstreamFetch('https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json', {
+      timeoutMs: 5500,
+      cacheTtlSec: 120
     });
     if (res.ok) {
       const data = await res.json();
@@ -3506,9 +3674,9 @@ async function handleSwpcKp(url) {
 
 async function handleNoaaRadarStations(url) {
   try {
-    const res = await fetch('https://api.weather.gov/radar/stations', {
-      headers: { 'User-Agent': 'OmniScope-Edge/2.3 (https://github.com/finnytech/omniscope-osint; contact@finnytech.org)' },
-      cf: { cacheTtl: 3600, cacheEverything: true }
+    const res = await safeUpstreamFetch('https://api.weather.gov/radar/stations', {
+      timeoutMs: 6500,
+      cacheTtlSec: 3600
     });
     if (res.ok) {
       const data = await res.json();
@@ -5836,7 +6004,23 @@ Available at: https://omniscope-web.pages.dev/openapi.json
 
 
 
-    // 7. Forward legitimate requests to static assets (SPA Fallback & Fault Tolerance)
+    // 7. Forward legitimate requests to static assets (Edge Cached + SPA Fallback & Fault Tolerance)
+    const staticCacheStorage = (request.method === "GET" && typeof caches !== "undefined" && caches.default) ? caches.default : null;
+    const isVersionedAsset = url.searchParams.has("v") || url.pathname.startsWith("/assets/");
+    const isStaticAsset = /\.(js|css|png|jpg|jpeg|webp|svg|ico|woff2?|json)$/i.test(url.pathname);
+    const staticCacheKey = (staticCacheStorage && isStaticAsset) ? new Request(url.toString(), { method: "GET" }) : null;
+
+    if (staticCacheKey) {
+      try {
+        const staticHit = await staticCacheStorage.match(staticCacheKey);
+        if (staticHit) {
+          const hitHdrs = new Headers(staticHit.headers);
+          hitHdrs.set("X-Omni-Edge-Cache", "HIT");
+          return new Response(staticHit.body, { status: staticHit.status, statusText: staticHit.statusText, headers: hitHdrs });
+        }
+      } catch (_) {}
+    }
+
     let response;
     try {
       if (env && env.ASSETS && typeof env.ASSETS.fetch === "function") {
@@ -5877,19 +6061,32 @@ Available at: https://omniscope-web.pages.dev/openapi.json
     }
 
     const newHeaders = new Headers(response.headers);
+    newHeaders.delete("Set-Cookie");
+    newHeaders.delete("Pragma");
     newHeaders.set("X-Robots-Tag", "noai, noimageai");
     newHeaders.set("X-Content-Type-Options", "nosniff");
     newHeaders.set("X-Frame-Options", "SAMEORIGIN");
     newHeaders.set("Referrer-Policy", "strict-origin-when-cross-origin");
-    if (url.pathname === "/" || url.pathname === "/index.html" || !url.pathname.includes(".")) {
-      newHeaders.set("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+    if (isVersionedAsset && isStaticAsset) {
+      newHeaders.set("Cache-Control", "public, max-age=31536000, s-maxage=31536000, immutable");
+    } else if (url.pathname.startsWith("/data/")) {
+      newHeaders.set("Cache-Control", "public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400");
+    } else if (isStaticAsset) {
+      newHeaders.set("Cache-Control", "public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400");
+    } else if (url.pathname === "/" || url.pathname === "/index.html" || !url.pathname.includes(".")) {
+      newHeaders.set("Cache-Control", "public, max-age=60, s-maxage=180, stale-while-revalidate=600");
     }
+    if (staticCacheKey) newHeaders.set("X-Omni-Edge-Cache", "MISS");
 
-    return new Response(response.body, {
+    const finalStaticRes = new Response(response.body, {
       status: response.status,
       statusText: response.statusText,
       headers: newHeaders
     });
+    if (staticCacheKey && response.status === 200 && ctx && typeof ctx.waitUntil === "function") {
+      ctx.waitUntil(staticCacheStorage.put(staticCacheKey, finalStaticRes.clone()).catch(() => {}));
+    }
+    return finalStaticRes;
   }
 
 async function routeApiRequest(url, pathname, request, env) {
@@ -5915,7 +6112,7 @@ async function routeApiRequest(url, pathname, request, env) {
 
           edition: "Cloudflare Anycast Serverless Edge",
 
-          version: "2.0.0",
+          version: "2.9.9",
 
           zero_fake_policy: true,
 
@@ -6563,19 +6760,19 @@ const PRIMARY_US_STATIONS = [
 
       if (url.pathname === "/api/v2/health") {
         const probeTargets = [
-          { name: "USGS Earthquakes", url: "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson" },
-          { name: "NOAA NWS", url: "https://api.weather.gov/alerts/active?status=actual&limit=1" },
-          { name: "Open-Meteo", url: "https://api.open-meteo.com/v1/forecast?latitude=52.52&longitude=13.41&current=temperature_2m" },
-          { name: "RainViewer Radar", url: "https://api.rainviewer.com/public/weather-maps.json" },
-          { name: "NOAA SWPC", url: "https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json" },
-          { name: "DWD BrightSky", url: "https://api.brightsky.dev/alerts?lat=50.11&lon=8.68" },
-          { name: "WhereTheISS", url: "https://api.wheretheiss.at/v1/satellites/25544" }
+          { name: "USGS Earthquakes", url: "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson", ttl: 60 },
+          { name: "NOAA NWS", url: "https://api.weather.gov/alerts/active/count", ttl: 60 },
+          { name: "Open-Meteo", url: "https://api.open-meteo.com/v1/forecast?latitude=52.52&longitude=13.41&current=temperature_2m", ttl: 90 },
+          { name: "RainViewer Radar", url: "https://api.rainviewer.com/public/weather-maps.json", ttl: 90 },
+          { name: "NOAA SWPC", url: "https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json", ttl: 90 },
+          { name: "DWD BrightSky", url: "https://api.brightsky.dev/alerts?lat=50.11&lon=8.68", ttl: 90 },
+          { name: "WhereTheISS", url: "https://api.wheretheiss.at/v1/satellites/25544", ttl: 20 }
         ];
         const providers = await Promise.all(probeTargets.map(async (p) => {
           const t0 = Date.now();
           try {
-            const r = await chaserFetchT(p.url, 4000, { headers: { "User-Agent": "OmniScope-OSINT/2.10" } });
-            const ms = Date.now() - t0;
+            const r = await safeUpstreamFetch(p.url, { timeoutMs: 5000, cacheTtlSec: p.ttl });
+            const ms = Math.max(1, Date.now() - t0);
             return { name: p.name, ok: r.ok, status: r.status, ms, level: r.ok ? (ms > 1500 ? "yellow" : "green") : "red" };
           } catch (_) {
             return { name: p.name, ok: false, status: 0, ms: Date.now() - t0, level: "red" };
@@ -6934,7 +7131,7 @@ async function handleBlitzortungStations(url) {
 
   let weatherResults = [];
   try {
-    const res = await fetch(omUrl, { cf: { cacheTtl: 180, cacheEverything: true } });
+    const res = await safeUpstreamFetch(omUrl, { timeoutMs: 6000, cacheTtlSec: 180 });
     if (res.ok) {
       weatherResults = await res.json();
       if (!Array.isArray(weatherResults)) weatherResults = [weatherResults];

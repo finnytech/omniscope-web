@@ -1,5 +1,5 @@
 /**
- * OmniScope OSINT // Tri-Cloud Edge Balancer & Smart Quota Failover Ring (v2.8.0)
+ * OmniScope OSINT // Tri-Cloud Edge Balancer & Smart Quota Failover Ring (v2.9.9)
  * -------------------------------------------------------------------------------
  * Automatic failover and anti-loop circuit breaker across:
  * 1. Cloudflare Pages (Primary Production): https://omniscope-web.pages.dev

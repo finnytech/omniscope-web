@@ -926,6 +926,16 @@ async function handleBridgeWeatherRadar(urlStr) {
     }
 
 
+    const _clientApiCache = new Map();
+    const _clientInflight = new Map();
+    function _getClientApiTtlMs(u) {
+        if (u.includes('/api/telemetry/iss')) return 12000;
+        if (u.includes('/api/v2/health') || u.includes('/api/v2/threat') || u.includes('/api/v2/kp') || u.includes('/api/v2/grid')) return 60000;
+        if (u.includes('/api/weather/') || u.includes('/api/storms') || u.includes('/api/seismic')) return 45000;
+        if (u.includes('/api/webcams') || u.includes('/api/cyber/') || u.includes('/api/volcanoes')) return 180000;
+        return 30000;
+    }
+
     window.fetch = async function(resource, init) {
 
         const urlStr = typeof resource === 'string' ? resource : (resource ? resource.url : '');
@@ -942,26 +952,57 @@ async function handleBridgeWeatherRadar(urlStr) {
 
 
 
-        // On HTTP/HTTPS, delegate /api calls directly to the Cloudflare Edge Worker first
-
-        if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
-
-            try {
-
-                const edgeRes = await window._originalFetch(resource, init);
-
-                if (edgeRes && (edgeRes.ok || edgeRes.status === 304)) {
-
-                    return edgeRes;
-
-                }
-
-            } catch (edgeErr) {
-
-                console.warn('[OmniScope WebBridge] Edge fetch failed, falling back to client simulation:', edgeErr);
-
+        // On HTTP/HTTPS, delegate /api calls directly to Cloudflare Edge Worker with client dedup + micro-cache
+        const reqMethod = (init && init.method ? String(init.method) : 'GET').toUpperCase();
+        const isBypass = reqMethod !== 'GET' || urlStr.includes('_probe=') || urlStr.includes('test_quota=') || urlStr.includes('/api/proxy/');
+        if ((window.location.protocol === 'http:' || window.location.protocol === 'https:')) {
+            const ttlMs = isBypass ? 0 : _getClientApiTtlMs(urlStr);
+            const cachedEntry = ttlMs > 0 ? _clientApiCache.get(urlStr) : null;
+            if (cachedEntry && (Date.now() - cachedEntry.ts) < ttlMs) {
+                return new Response(cachedEntry.body, { status: cachedEntry.status, headers: cachedEntry.headers });
             }
-
+            if (ttlMs > 0 && _clientInflight.has(urlStr)) {
+                const res = await _clientInflight.get(urlStr);
+                return new Response(res.body, { status: res.status, headers: res.headers });
+            }
+            try {
+                const runReq = (async () => {
+                    const edgeRes = await window._originalFetch(resource, init);
+                    if (ttlMs > 0 && edgeRes && edgeRes.ok) {
+                        const ct = edgeRes.headers.get('content-type') || 'application/json';
+                        if (ct.includes('json') || ct.includes('text')) {
+                            const txt = await edgeRes.text();
+                            const hdrObj = Object.fromEntries(edgeRes.headers.entries());
+                            if (_clientApiCache.size >= 80) {
+                                const k0 = _clientApiCache.keys().next().value;
+                                if (k0) _clientApiCache.delete(k0);
+                            }
+                            const packed = { ts: Date.now(), status: edgeRes.status, headers: hdrObj, body: txt };
+                            _clientApiCache.set(urlStr, packed);
+                            return packed;
+                        }
+                    }
+                    return edgeRes;
+                })();
+                if (ttlMs > 0) _clientInflight.set(urlStr, runReq);
+                const result = await runReq;
+                _clientInflight.delete(urlStr);
+                if (result && typeof result.body === 'string' && !(result instanceof Response)) {
+                    return new Response(result.body, { status: result.status, headers: result.headers });
+                }
+                if (result && (result.ok || result.status === 304)) {
+                    return result;
+                }
+                if (cachedEntry) {
+                    return new Response(cachedEntry.body, { status: cachedEntry.status, headers: cachedEntry.headers });
+                }
+            } catch (edgeErr) {
+                _clientInflight.delete(urlStr);
+                if (cachedEntry) {
+                    return new Response(cachedEntry.body, { status: cachedEntry.status, headers: cachedEntry.headers });
+                }
+                console.warn('[OmniScope WebBridge] Edge fetch failed, falling back to client simulation:', edgeErr);
+            }
         }
 
 
@@ -974,7 +1015,7 @@ async function handleBridgeWeatherRadar(urlStr) {
 
                 app_name: "OmniScope Web",
 
-                version: "2.0.0-web",
+                version: "2.9.9",
 
                 zero_fake_policy: true,
 
