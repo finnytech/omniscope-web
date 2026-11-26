@@ -125,13 +125,16 @@
             };
         }
         const mvStr = String(candidate.motion_vector || '');
-        const degKt = mvStr.match(/(\d{1,3})\s*DEG\s+(\d{1,3})\s*KT/i) || mvStr.match(/(\d{1,3})°\s*@\s*(\d{1,3})\s*KTS?/i);
+        const degKt = mvStr.match(/(\d{1,3})[\s.]*DEG[\s.]+(\d{1,3})[\s.]*KT/i) || mvStr.match(/(\d{1,3})°(?:\s*[A-Z]{1,3})?\s*@\s*(\d{1,3})\s*KTS?/i);
         if (degKt) {
-            // Standard meteorological vector string `240° @ 35 KTS` is direction FROM unless marked TOWARD
+            // Standard meteorological vector `249DEG 29KT` is direction FROM; formatted `69° ENE @ 29 KTS` (with compass) or `TOWARD` is direction TOWARD
             const deg = parseInt(degKt[1], 10);
             const kts = parseInt(degKt[2], 10);
-            const towardDeg = /TOWARD/i.test(mvStr) ? deg : (deg + 180) % 360;
-            return { towardDeg, kts, rawLabel: mvStr };
+            const isAlreadyToward = /TOWARD|^\d+°\s+[A-Z]{1,3}\s+@/i.test(mvStr);
+            const towardDeg = isAlreadyToward ? deg : (deg + 180) % 360;
+            const dirs = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+            const cleanLabel = `${towardDeg}° ${dirs[Math.round(towardDeg / 22.5) % 16]} @ ${kts} KTS`;
+            return { towardDeg, kts, rawLabel: cleanLabel };
         }
         if (candidate.motion_deg != null && isFinite(candidate.motion_deg)) {
             const deg = Number(candidate.motion_deg);

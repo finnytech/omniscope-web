@@ -2140,7 +2140,7 @@ const PRIMARY_US_STATIONS = [
 
                         const h = parseFloat(params.maxHailSize[0]);
 
-                        if (!isNaN(h)) {
+                        if (!isNaN(h) && h >= 0.25) {
 
                             hailSize = `${h.toFixed(2)}"`;
 
@@ -2150,7 +2150,9 @@ const PRIMARY_US_STATIONS = [
 
                     } else if (params.hailSize && params.hailSize[0]) {
 
-                        hailSize = String(params.hailSize[0]).trim();
+                        const hRaw = String(params.hailSize[0]).trim();
+                        const hNum = parseFloat(hRaw);
+                        if (!isNaN(hNum) && hNum >= 0.25) { hailSize = hRaw; hailInches = hNum; }
 
                     }
 
@@ -2182,7 +2184,7 @@ const PRIMARY_US_STATIONS = [
 
                         const mDesc = String(params.eventMotionDescription[0]);
 
-                        const mMatch = mDesc.match(/(\d{1,3})DEG\s+(\d{1,3})KT/i);
+                        const mMatch = mDesc.match(/(\d{1,3})[\s.]*DEG[\s.]+(\d{1,3})[\s.]*KT/i);
 
                         if (mMatch) {
 
@@ -2190,11 +2192,10 @@ const PRIMARY_US_STATIONS = [
 
                             motionKts = parseInt(mMatch[2], 10);
 
-                            motionVector = `${motionDeg}° @ ${motionKts} KTS`;
-
-                        } else {
-
-                            motionVector = mDesc;
+                            const toDeg = (motionDeg + 180) % 360;
+                            const dirs = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+                            const compass = dirs[Math.round(toDeg / 22.5) % 16];
+                            motionVector = `${toDeg}° ${compass} @ ${motionKts} KTS`;
 
                         }
 

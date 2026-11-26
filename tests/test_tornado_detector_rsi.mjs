@@ -294,3 +294,15 @@ assert.equal(det.selectActiveAlarmTarget([escalated], mutedSet, true)?.tier, 're
 // Disabled sound toggle suppresses all audio
 assert.equal(det.selectActiveAlarmTarget([detPurple], new Set(), false), null);
 console.log('SIREN TIER & MUTE-UNTIL-NEW-NODE STATE MACHINE: PASS');
+
+// --- NWS TRIPLE-DOT EVENT MOTION DESCRIPTION PARSING TEST ---
+const nwsRawMotion = det.evaluateStormCandidate({
+  lat: 47.41, lon: -122.13,
+  event: 'Severe Thunderstorm Warning',
+  description: 'TORNADO...POSSIBLE. Strong gusty winds up to 65 mph and hail.',
+  windGustMph: 65,
+  motion_vector: '2026-11-26T20:44:00-00:00...storm...249DEG...29KT...47.41,-122.13'
+});
+assert.ok(nwsRawMotion, 'NWS raw triple-dot motion candidate should evaluate cleanly');
+assert.match(nwsRawMotion.motionLabel || '', /69° ENE @ 29 KTS/, `Expected parsed '69° ENE @ 29 KTS', got '${nwsRawMotion.motionLabel}'`);
+console.log('NWS TRIPLE-DOT MOTION PARSER TEST: PASS');

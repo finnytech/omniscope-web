@@ -3405,16 +3405,13 @@
 
                     if (!mc) return;
 
-                    const c = mc.map ? mc.map.getCenter() : { lat: 38.8, lng: -97.0 };
-                    const inUs = (c.lat >= 18 && c.lat <= 72 && c.lng >= -170 && c.lng <= -52);
-
                     if (mc.setRadarProvider) {
                         if (val === 'rainviewer') mc.setRadarProvider('rainviewer', 'composite', false);
-                        else if (val === 'nexrad_n0q') mc.setRadarProvider('nexrad_l2', 'composite', !inUs);
-                        else if (val === 'nexrad_vel') mc.setRadarProvider('nexrad_l3', 'velocity', !inUs);
-                        else if (val === 'nexrad_cc') mc.setRadarProvider('nexrad_l3', 'dual_pol_cc', !inUs);
-                        else if (val === 'nexrad_zdr') mc.setRadarProvider('nexrad_l3', 'differential_z', !inUs);
-                        else if (val === 'nexrad_eet') mc.setRadarProvider('nexrad_l3', 'echo_tops', !inUs);
+                        else if (val === 'nexrad_n0q') mc.setRadarProvider('nexrad_l2', 'composite', false);
+                        else if (val === 'nexrad_vel') mc.setRadarProvider('nexrad_l3', 'velocity', false);
+                        else if (val === 'nexrad_cc') mc.setRadarProvider('nexrad_l3', 'dual_pol_cc', false);
+                        else if (val === 'nexrad_zdr') mc.setRadarProvider('nexrad_l3', 'differential_z', false);
+                        else if (val === 'nexrad_eet') mc.setRadarProvider('nexrad_l3', 'echo_tops', false);
                     } else {
                         if (val === 'rainviewer') {
                             mc.activeRadarProvider = 'rainviewer';

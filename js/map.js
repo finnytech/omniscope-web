@@ -2071,11 +2071,11 @@ class OperationsMap {
             });
         }
 
-        // Radar Provider & View Mode Switcher
+        // Radar Provider & View Mode Switcher (NEVER auto-pan map on provider/mode switch)
         const radarProvSelect = document.getElementById('select-radar-provider');
         if (radarProvSelect) {
             radarProvSelect.addEventListener('change', (e) => {
-                this.setRadarProvider(e.target.value, null, true);
+                this.setRadarProvider(e.target.value, null, false);
             });
         }
 
@@ -2086,10 +2086,8 @@ class OperationsMap {
                 const prov = this.activeRadarProvider || 'rainviewer';
                 const supported = RADAR_PROVIDER_MODES[prov] || ['composite', 'satellite_ir'];
                 if (!supported.includes(chosenMode) && ['velocity', 'dual_pol_cc', 'differential_z', 'echo_tops', 'dbz'].includes(chosenMode)) {
-                    // Auto-switch from non-NOAA provider (e.g. RainViewer) to NOAA NEXRAD L3 and pan to CONUS if outside North America
-                    const c = this.map ? this.map.getCenter() : { lat: 38.8, lng: -97.0 };
-                    const inUs = (c.lat >= 18 && c.lat <= 72 && c.lng >= -170 && c.lng <= -52);
-                    this.setRadarProvider('nexrad_l3', chosenMode, !inUs);
+                    // Auto-switch from non-NOAA provider (e.g. RainViewer) to NOAA NEXRAD L3 without moving the map camera
+                    this.setRadarProvider('nexrad_l3', chosenMode, false);
                     return;
                 }
                 this.activeRadarMode = chosenMode;
@@ -4978,14 +4976,42 @@ class OperationsMap {
             });
         }
 
-        // 2. Add active severe convective & tropical alerts (Tornado Watches, Hurricanes, Severe Thunderstorms)
+        // 2. Add ONLY genuine severe convective & tropical storms (exclude routine winter/freeze/marine/coastal/rip/wind advisories)
+        const sanitizeMotionStr = (raw) => {
+            if (!raw) return null;
+            const s = String(raw).trim();
+            const m = s.match(/(\d{1,3})[\s.]*DEG[\s.]+(\d{1,3})[\s.]*KT/i);
+            if (m) {
+                const toDeg = (parseInt(m[1], 10) + 180) % 360;
+                const dirs = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+                return `${toDeg}° ${dirs[Math.round(toDeg / 22.5) % 16]} @ ${parseInt(m[2], 10)} KTS`;
+            }
+            if (/^\d{4}-\d{2}-\d{2}T/.test(s) || /\.\.\./.test(s)) return null;
+            return s;
+        };
+        const NON_CONVECTIVE_RE = /\b(freeze|frost|cold|chill|heat|fog|smoke|air quality|rip current|beach|surf|lakeshore|small craft|brisk wind|coastal|hydrologic|flood advisory|winter|snow|ice storm|blizzard|avalanche|red flag|fire weather|dust|ash|low water|dense fog|lake wind|wind advisory|wind chill)\b/i;
+
         if (Array.isArray(this.rawAlerts)) {
             this.rawAlerts.forEach(alert => {
                 const evt = (alert.event || '').toLowerCase();
-                const isTornado = evt.includes('tornado');
+                const headlineTxt = `${alert.headline || ''} ${alert.description || ''}`;
+                const isTornado = evt.includes('tornado') || /tornado\s*\.\.\.\s*possible/i.test(headlineTxt);
                 const isTropical = evt.includes('tropical') || evt.includes('hurricane') || evt.includes('cyclone') || evt.includes('typhoon');
-                const isSevere = evt.includes('thunderstorm') || evt.includes('hail') || evt.includes('wind') || evt.includes('flood') || evt.includes('marine') || evt.includes('gale') || evt.includes('special weather') || evt.includes('storm') || evt.includes('squall') || evt.includes('surf') || evt.includes('seas') || evt.includes('warning') || evt.includes('watch') || evt.includes('advisory');
-                if (!isTornado && !isTropical && !isSevere) return;
+                const gustVal = Number(alert.wind_gust_mph || 0);
+                const hailVal = Number(alert.hail_size_inches || 0);
+
+                if (!isTornado && !isTropical && NON_CONVECTIVE_RE.test(evt)) return;
+
+                const isConvectiveStorm =
+                    evt.includes('severe thunderstorm') ||
+                    evt.includes('supercell') ||
+                    evt.includes('extreme wind warning') ||
+                    evt.includes('special marine warning') ||
+                    (evt.includes('storm warning') && !NON_CONVECTIVE_RE.test(evt)) ||
+                    (evt.includes('high wind warning') && gustVal >= 60) ||
+                    (evt.includes('special weather statement') && (gustVal >= 50 || hailVal >= 0.75 || /funnel|tornado|mesocyclone/i.test(headlineTxt)));
+
+                if (!isTornado && !isTropical && !isConvectiveStorm) return;
 
                 let stormLat = alert.lat || (alert.centroid && alert.centroid.lat);
                 let stormLon = alert.lon || (alert.centroid && alert.centroid.lon);
@@ -5016,9 +5042,9 @@ class OperationsMap {
                 else if (evt.includes('thunderstorm')) stormType = 'supercell';
 
                 // Authentic NWS Metrics (ZERO FAKE FALLBACKS)
-                const windDisplay = alert.wind_speed || (alert.wind_gust_mph ? `${alert.wind_gust_mph} MPH` : null);
-                const hailDisplay = alert.hail_size || (alert.hail_size_inches ? `${alert.hail_size_inches}"` : null);
-                const motionDisplay = alert.motion_vector || null;
+                const windDisplay = alert.wind_speed || (gustVal > 0 ? `${Math.round(gustVal)} MPH` : null);
+                const cleanHail = (hailVal >= 0.25) ? `${hailVal}"` : (alert.hail_size && parseFloat(alert.hail_size) >= 0.25 ? alert.hail_size : null);
+                const motionDisplay = sanitizeMotionStr(alert.motion_vector);
 
                 storms.push({
                     id: alertId,
@@ -5032,7 +5058,7 @@ class OperationsMap {
                     area: alert.area_description || alert.area || 'US Warning Sector',
                     ef_scale: alert.ef_scale || (isTornado ? 'RADAR INDICATED' : (isTropical ? 'CYCLONIC' : null)),
                     wind_speed: windDisplay,
-                    hail_size: hailDisplay,
+                    hail_size: cleanHail,
                     motion_vector: motionDisplay,
                     motion_deg: alert.motion_deg !== undefined ? alert.motion_deg : null,
                     motion_kts: alert.motion_kts !== undefined ? alert.motion_kts : null,
@@ -5092,7 +5118,8 @@ class OperationsMap {
                 pinnedContent.innerHTML = `<div class="pinned-idle-msg">🟢 NOAA CONUS KORRIDOR RUHIG // Keine aktiven Tornado-Notlagen im US-Sektor. Kontinuierlicher 20s Live-Scan aktiv.</div>`;
             }
             if (stormListContainer) {
-                stormListContainer.innerHTML = `<div style="padding:15px;text-align:center;color:#64748b;font-size:0.75rem;">🟢 NOAA Wetterdienst meldet derzeit keine aktiven Tornado- oder Orkanwarnungen im aktuellen Raster.</div>`;
+                const generalAdvCount = Array.isArray(this.rawAlerts) ? this.rawAlerts.length : 0;
+                stormListContainer.innerHTML = `<div style="padding:15px;text-align:center;color:#64748b;font-size:0.75rem;">🟢 NOAA/NWS meldet aktuell 0 konvektive Tornados oder schwere Gewitter-Superzellen (${generalAdvCount} allgemeine Wetterhinweise auf der Karte).</div>`;
             }
             return;
         }
@@ -5265,7 +5292,7 @@ class OperationsMap {
                     <div class="storm-item-title">${storm.title}</div>
                     <div class="storm-item-metrics">
                         <span>💨 ${storm.wind_speed || '--'}</span>
-                        <span>🧭 ${storm.motion_vector ? storm.motion_vector.split(' ')[0] : '--'}</span>
+                        <span>🧭 ${storm.motion_vector || '--'}</span>
                         <span>${storm.hail_size ? '🧊 ' + storm.hail_size : ''}</span>
                         <span style="color:#64748b;margin-left:auto;">${(storm.area || '').slice(0, 24)}</span>
                     </div>
@@ -11329,7 +11356,7 @@ document.addEventListener('DOMContentLoaded', () => {
 // =========================================================================
 // GLOBAL RADAR & STAU-WATCHER CONTROLLER EXPORTS (v2.7.9)
 // =========================================================================
-window.setRadarProvider = function(provider, mode = null, shouldSetView = true) {
+window.setRadarProvider = function(provider, mode = null, shouldSetView = false) {
     if (window.MapController && window.MapController.setRadarProvider) {
         window.MapController.setRadarProvider(provider, mode, shouldSetView);
     }

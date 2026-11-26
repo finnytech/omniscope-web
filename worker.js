@@ -1736,7 +1736,7 @@ async function handleStorms() {
     let hailInches = null;
     if (params.maxHailSize && params.maxHailSize[0]) {
       const h = parseFloat(params.maxHailSize[0]);
-      if (!isNaN(h)) { hailSize = `${h.toFixed(2)}"`; hailInches = h; }
+      if (!isNaN(h) && h >= 0.25) { hailSize = `${h.toFixed(2)}"`; hailInches = h; }
     }
 
     let motionVector = null;
@@ -1744,13 +1744,14 @@ async function handleStorms() {
     let motionKts = null;
     if (params.eventMotionDescription && params.eventMotionDescription[0]) {
       const mDesc = String(params.eventMotionDescription[0]);
-      const mMatch = mDesc.match(/(\d{1,3})DEG\s+(\d{1,3})KT/i);
+      const mMatch = mDesc.match(/(\d{1,3})[\s.]*DEG[\s.]+(\d{1,3})[\s.]*KT/i);
       if (mMatch) {
         motionDeg = parseInt(mMatch[1], 10);
         motionKts = parseInt(mMatch[2], 10);
-        motionVector = `${motionDeg}° @ ${motionKts} KTS`;
-      } else {
-        motionVector = mDesc;
+        const toDeg = (motionDeg + 180) % 360;
+        const dirs = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+        const compass = dirs[Math.round(toDeg / 22.5) % 16];
+        motionVector = `${toDeg}° ${compass} @ ${motionKts} KTS`;
       }
     } else if (desc) {
       const mText = desc.match(/MOVING\s+(NORTHWEST|NORTHEAST|SOUTHWEST|SOUTHEAST|NORTH|SOUTH|EAST|WEST|NNE|ENE|ESE|SSE|SSW|WSW|WNW|NNW)\s+AT\s+(\d{1,3})\s*(MPH|KT|KTS)/i);
