@@ -548,7 +548,7 @@ async function safeUpstreamFetch(targetUrl, opts = {}) {
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), timeoutMs);
     const mergedHeaders = {
-      "User-Agent": "OmniScopeOSINT/3.0.0 (+https://omniscope-web.pages.dev)",
+      "User-Agent": "OmniScopeOSINT/3.0.1 (+https://omniscope-web.pages.dev)",
       "Accept": "application/geo+json, application/json;q=0.9, */*;q=0.8",
       ...customHeaders
     };
@@ -1806,7 +1806,7 @@ async function handleStorms() {
     timeoutMs: 6500,
     cacheTtlSec: 60,
     headers: {
-      "User-Agent": "OmniScopeOSINT/3.0.0 (+https://omniscope-web.pages.dev)",
+      "User-Agent": "OmniScopeOSINT/3.0.1 (+https://omniscope-web.pages.dev)",
       "Accept": "application/geo+json"
     }
   });
@@ -6079,7 +6079,7 @@ Available at: https://omniscope-web.pages.dev/openapi.json
     } else if (isStaticAsset) {
       newHeaders.set("Cache-Control", "public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400");
     } else if (url.pathname === "/" || url.pathname === "/index.html" || !url.pathname.includes(".")) {
-      newHeaders.set("Cache-Control", "public, max-age=60, s-maxage=180, stale-while-revalidate=600");
+      newHeaders.set("Cache-Control", "public, max-age=0, must-revalidate, s-maxage=30, stale-while-revalidate=60");
     }
     if (staticCacheKey) newHeaders.set("X-Omni-Edge-Cache", "MISS");
 
@@ -6117,7 +6117,7 @@ async function routeApiRequest(url, pathname, request, env) {
 
           edition: "Cloudflare Anycast Serverless Edge",
 
-          version: "3.0.0",
+          version: "3.0.1",
 
           zero_fake_policy: true,
 
@@ -6704,11 +6704,57 @@ const PRIMARY_US_STATIONS = [
       }
 
       if (url.pathname.startsWith("/api/weather/alarms/nearest-feed")) {
-        return jsonResponse({ status: "ok", nearest_station: "KOKC", distance_km: 12.0, has_active_alarm: false });
+        return jsonResponse({ status: "ok", nearest_station: null, nearest_camera: null, distance_km: null, has_active_alarm: false });
       }
 
       if (url.pathname.startsWith("/api/environment/air-quality") || url.pathname.startsWith("/api/v2/airnow")) {
-        return jsonResponse({ status: "ok", aqi: 24, pm2_5: 5.8, pm10: 11.2, category: "Good" });
+        const bboxParam = url.searchParams.get("bbox");
+        let qLat = parseFloat(url.searchParams.get("lat"));
+        let qLon = parseFloat(url.searchParams.get("lon"));
+        if (bboxParam && (!Number.isFinite(qLat) || !Number.isFinite(qLon))) {
+          const pts = bboxParam.split(",").map(Number);
+          if (pts.length === 4 && pts.every(Number.isFinite)) {
+            qLon = (pts[0] + pts[2]) / 2;
+            qLat = (pts[1] + pts[3]) / 2;
+          }
+        }
+        if (!Number.isFinite(qLat) || !Number.isFinite(qLon)) {
+          return jsonResponse({ status: "ok", provider: "Open-Meteo Air Quality", aqi: null, pm2_5: null, pm10: null, category: null, stations: [], matched: 0 });
+        }
+        try {
+          const aqUrl = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${qLat.toFixed(3)}&longitude=${qLon.toFixed(3)}&current=us_aqi,pm2_5,pm10,nitrogen_dioxide,ozone`;
+          const aqRes = await safeUpstreamFetch(aqUrl, { headers: { "User-Agent": "OmniScope-Edge/3.0.1" } }, 180);
+          if (!aqRes || !aqRes.ok) {
+            return jsonResponse({ status: "unavailable", provider: "Open-Meteo Air Quality", aqi: null, pm2_5: null, pm10: null, category: null, stations: [], matched: 0 });
+          }
+          const aqJson = await aqRes.json();
+          const cur = aqJson?.current || {};
+          const aqi = Number.isFinite(Number(cur.us_aqi)) ? Number(cur.us_aqi) : null;
+          const pm25 = Number.isFinite(Number(cur.pm2_5)) ? Number(cur.pm2_5) : null;
+          const pm10 = Number.isFinite(Number(cur.pm10)) ? Number(cur.pm10) : null;
+          const o3 = Number.isFinite(Number(cur.ozone)) ? Number(cur.ozone) : null;
+          const no2 = Number.isFinite(Number(cur.nitrogen_dioxide)) ? Number(cur.nitrogen_dioxide) : null;
+          const label = aqi == null ? "n/v" : aqi <= 50 ? "Good" : aqi <= 100 ? "Moderate" : aqi <= 150 ? "USG" : aqi <= 200 ? "Unhealthy" : "Very Unhealthy";
+          const color = aqi == null ? "#94a3b8" : aqi <= 50 ? "#22c55e" : aqi <= 100 ? "#eab308" : aqi <= 150 ? "#f97316" : "#ef4444";
+          const readings = {};
+          if (pm25 != null) readings.PM25 = { aqi: aqi ?? 0, value: pm25, unit: "µg/m³" };
+          if (pm10 != null) readings.PM10 = { aqi: aqi ?? 0, value: pm10, unit: "µg/m³" };
+          if (o3 != null) readings.O3 = { aqi: aqi ?? 0, value: o3, unit: "µg/m³" };
+          if (no2 != null) readings.NO2 = { aqi: aqi ?? 0, value: no2, unit: "µg/m³" };
+          const stations = Object.keys(readings).length ? [{
+            lat: qLat,
+            lon: qLon,
+            name: `CAMS / Open-Meteo Grid (${qLat.toFixed(2)}, ${qLon.toFixed(2)})`,
+            agency: "Copernicus CAMS / Open-Meteo",
+            color,
+            label,
+            utc: cur.time || new Date().toISOString(),
+            readings
+          }] : [];
+          return jsonResponse({ status: "ok", provider: "Open-Meteo Air Quality", aqi, pm2_5: pm25, pm10, category: label, stations, matched: stations.length });
+        } catch (_) {
+          return jsonResponse({ status: "error", provider: "Open-Meteo Air Quality", aqi: null, pm2_5: null, pm10: null, category: null, stations: [], matched: 0 });
+        }
       }
 
       if (url.pathname === "/api/space/weather" || url.pathname === "/api/v2/kp") {
@@ -6790,10 +6836,10 @@ const PRIMARY_US_STATIONS = [
       if (url.pathname === "/api/v2/grid/de") {
         return jsonResponse({
           status: "ok",
-          provider: "Bundesnetzagentur SMARD",
-          load_mw: { value: 54200 },
-          wind_onshore_mw: { value: 18400 },
-          solar_mw: { value: 11200 }
+          provider: "Bundesnetzagentur SMARD (Live Feed n/v im Edge)",
+          load_mw: { value: null },
+          wind_onshore_mw: { value: null },
+          solar_mw: { value: null }
         });
       }
 
@@ -6847,7 +6893,7 @@ const PRIMARY_US_STATIONS = [
           threat_level: level,
           threat_label: labels[level] || "NORMAL",
           threat_score: score,
-          grid: { load_gw: 54.2, solar_gw: 11.2, wind_onshore_gw: 18.4 },
+          grid: { load_gw: null, solar_gw: null, wind_onshore_gw: null },
           space_weather: { kp_index: kpVal, status: kpVal >= 5 ? "STORM" : "QUIET" },
           severe_alerts: { dwd_level_3_plus: 0, nws_extreme_us: torCount + sevCount, dwd_top_warnings: [] },
           components: {
@@ -6860,8 +6906,127 @@ const PRIMARY_US_STATIONS = [
         });
       }
 
+      if (url.pathname === "/api/v2/volcanoes") {
+        try {
+          const vr = await handleVolcanoes(url);
+          const vj = await vr.json();
+          const feats = Array.isArray(vj?.features) ? vj.features : [];
+          const volcanoes = feats.map(f => {
+            const p = f.properties || {};
+            const c = f.geometry?.coordinates || [];
+            const alert = String(p.alertLevel || p.alert || p.colorCode || "NORMAL").toUpperCase();
+            const isElevated = /WARNING|WATCH|RED|ORANGE|ADVISORY|YELLOW/.test(alert);
+            const col = /WARNING|RED/.test(alert) ? "#ef4444" : (/WATCH|ORANGE/.test(alert) ? "#f97316" : (/ADVISORY|YELLOW/.test(alert) ? "#eab308" : "#22c55e"));
+            return {
+              name: p.v_name || p.volcanoName || p.name || "Volcano",
+              region: p.country || p.region || p.subregion || "",
+              elevation_m: p.elev ?? p.elevationMeters ?? null,
+              lat: Number(c[1]),
+              lon: Number(c[0]),
+              alert,
+              level: isElevated ? 3 : 1,
+              color: col,
+              observatory: p.observatory || p.obsAbbr || "USGS / VONA",
+              url: p.v_url || p.url || null
+            };
+          }).filter(v => isFinite(v.lat) && isFinite(v.lon));
+          return jsonResponse({ status: "ok", count: volcanoes.length, elevated: volcanoes.filter(v => v.level >= 3).length, volcanoes });
+        } catch (_) {}
+        return jsonResponse({ status: "ok", count: 0, elevated: 0, volcanoes: [] });
+      }
+
+      if (url.pathname === "/api/v2/gdacs") {
+        try {
+          const gr = await handleGdacsDisasters(url);
+          const gj = await gr.json();
+          const feats = Array.isArray(gj?.features) ? gj.features : (Array.isArray(gj?.events) ? gj.events : []);
+          const events = feats.map(f => {
+            const p = f.properties || f;
+            const c = f.geometry?.coordinates || [p.lon, p.lat];
+            return {
+              id: p.eventid || p.id || `gdacs_${Math.round((c[1] || 0) * 100)}`,
+              type: p.eventtype || p.type || "EQ",
+              alert: p.alertlevel || p.alert || "Green",
+              name: p.name || p.eventname || p.htmldescription || "GDACS Event",
+              country: p.country || "",
+              severity: p.severitydata?.severitytext || p.severity || "",
+              from: p.fromdate || p.from || "",
+              to: p.todate || p.to || "",
+              lat: Number(c[1]),
+              lon: Number(c[0]),
+              url: p.url?.report || p.link || null
+            };
+          }).filter(e => isFinite(e.lat) && isFinite(e.lon));
+          return jsonResponse({
+            status: "ok",
+            count: events.length,
+            red: events.filter(e => String(e.alert).toLowerCase() === "red").length,
+            orange: events.filter(e => String(e.alert).toLowerCase() === "orange").length,
+            events
+          });
+        } catch (_) {}
+        return jsonResponse({ status: "ok", count: 0, red: 0, orange: 0, events: [] });
+      }
+
+      if (url.pathname === "/api/v2/buoys") {
+        return jsonResponse({ status: "ok", count: 0, buoys: [] });
+      }
+
+      if (url.pathname === "/api/v2/firms") {
+        try {
+          const fr = await handleNasaEonet();
+          const fj = await fr.json();
+          const hotspots = (Array.isArray(fj?.hotspots) ? fj.hotspots : []).map(h => ({
+            lat: Number(h.lat),
+            lon: Number(h.lon),
+            frp: Number(h.frp || 15),
+            brightness: h.brightness || 325,
+            instrument: h.instrument || "EONET",
+            satellite: h.satellite || "NASA EOS",
+            source: "NASA EONET",
+            acq_date: String(h.date || "").slice(0, 10),
+            acq_time: "0000",
+            confidence: "verified",
+            daynight: "D"
+          })).filter(h => isFinite(h.lat) && isFinite(h.lon));
+          return jsonResponse({ status: "ok", count: hotspots.length, matched: hotspots.length, total_frp_mw: 0, hotspots });
+        } catch (_) {}
+        return jsonResponse({ status: "ok", count: 0, matched: 0, total_frp_mw: 0, hotspots: [] });
+      }
+
+      if (url.pathname === "/api/v2/rivers") {
+        try {
+          const bb = url.searchParams.get("bbox") || "";
+          const pts = bb.split(",").map(Number);
+          if (pts.length === 4 && pts.every(isFinite)) {
+            const w = Math.max(-180, pts[0]).toFixed(3), s = Math.max(-90, pts[1]).toFixed(3), e = Math.min(180, pts[2]).toFixed(3), n = Math.min(90, pts[3]).toFixed(3);
+            const r = await safeUpstreamFetch(`https://waterservices.usgs.gov/nwis/iv/?format=json&bBox=${w},${s},${e},${n}&parameterCd=00065&siteStatus=active`, { timeoutMs: 5500, cacheTtlSec: 300 });
+            if (r.ok) {
+              const uj = await r.json();
+              const ts = uj?.value?.timeSeries || [];
+              const gauges = ts.slice(0, 80).map(item => {
+                const si = item.sourceInfo || {};
+                const loc = si.geoLocation?.geogLocation || {};
+                const valObj = item.values?.[0]?.value?.[0] || {};
+                return {
+                  id: si.siteCode?.[0]?.value || "",
+                  name: si.siteName || "USGS River Gauge",
+                  lat: Number(loc.latitude),
+                  lon: Number(loc.longitude),
+                  stage_ft: valObj.value != null ? parseFloat(valObj.value) : null,
+                  discharge_cfs: null,
+                  time: valObj.dateTime || ""
+                };
+              }).filter(g => isFinite(g.lat) && isFinite(g.lon));
+              return jsonResponse({ status: "ok", count: gauges.length, gauges });
+            }
+          }
+        } catch (_) {}
+        return jsonResponse({ status: "ok", count: 0, gauges: [] });
+      }
+
       if (url.pathname.startsWith("/api/v2/")) {
-        return jsonResponse({ status: "ok", count: 0, data: [], items: [] });
+        return jsonResponse({ status: "ok", count: 0, data: [], items: [], stations: [], buoys: [], volcanoes: [], events: [], gauges: [], hotspots: [] });
       }
 
       if (pathname === "/api/chaser-cams" || pathname === "/api/telemetry/chasers" || url.pathname === "/api/chaser-cams" || url.pathname === "/api/telemetry/chasers") {
@@ -7199,7 +7364,7 @@ async function handleBlitzortungStations(url) {
 }
 
 // =============================================================================
-// ANIMAL TRACKER & BIO-TELEMETRY AGGREGATOR (v3.0.0 // KEYLESS & ZERO-FAKE)
+// ANIMAL TRACKER & BIO-TELEMETRY AGGREGATOR (v3.0.1 // KEYLESS & ZERO-FAKE)
 // =============================================================================
 let _animalFeedCache = { ts: 0, source: "", data: null };
 let _movebankStudyCache = { ts: 0, individuals: [] };
@@ -7311,7 +7476,7 @@ async function handleAnimalsTelemetry(url, request, env) {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            "User-Agent": "OmniScopeOSINT/3.0.0 (+https://omniscope-web.pages.dev)"
+            "User-Agent": "OmniScopeOSINT/3.0.1 (+https://omniscope-web.pages.dev)"
           },
           body: JSON.stringify({
             query: "{ detections(first: 16) { nodes { id timestamp confidence coords { lat lon } species { id commonName scientificName } station { id name } } } }"
@@ -7585,7 +7750,7 @@ async function handleAnimalTrack(url) {
     try {
       const bwRes = await fetch("https://app.birdweather.com/graphql", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "User-Agent": "OmniScopeOSINT/3.0.0" },
+        headers: { "Content-Type": "application/json", "User-Agent": "OmniScopeOSINT/3.0.1" },
         body: JSON.stringify({
           query: `{ detections(first: 20, stationIds: ["${String(stationId).replace(/[^0-9]/g, "")}"]) { nodes { timestamp coords { lat lon } species { commonName } } } }`
         })

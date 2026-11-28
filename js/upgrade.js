@@ -118,7 +118,8 @@
             const limit = z < 4 ? 2500 : z < 7 ? 6000 : 12000;
             const j = await jget(`${API}/firms?bbox=${bb}&days=1&limit=${limit}`);
             firmsLg.clearLayers();
-            j.hotspots.forEach(h => {
+            const hotspots = Array.isArray(j?.hotspots) ? j.hotspots : [];
+            hotspots.forEach(h => {
                 const rad = 2.6 + Math.min(Math.sqrt(Math.max(h.frp, 0)) * 0.75, 8);
                 const col = h.frp >= 80 ? '#fff7ed' : h.frp >= 25 ? '#ef4444' : h.frp >= 8 ? '#f97316' : '#fb923c';
                 const m = L.circleMarker([h.lat, h.lon], {
@@ -136,8 +137,8 @@
                 m.on('click', ev => { M.notifyLayerClicked(ev); audit('click_fire', h.source, h.lat, h.lon, { frp: h.frp }); });
                 firmsLg.addLayer(m);
             });
-            state.layers.firms.count = j.count;
-            state.layers.firms.status = `${j.matched.toLocaleString()} Detektionen / ${fmt(j.total_frp_mw, 0)} MW`;
+            state.layers.firms.count = Number(j?.count || hotspots.length || 0);
+            state.layers.firms.status = `${Number(j?.matched ?? hotspots.length).toLocaleString()} Detektionen / ${fmt(j?.total_frp_mw ?? 0, 0)} MW`;
         }
         state.layers.firms.fetcher = loadFirms;
         // legacy renderer only feeds the side table + badge now
@@ -164,7 +165,8 @@
             const bb = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(x => x.toFixed(2)).join(',');
             const j = await jget(`${API}/airnow?bbox=${bb}`);
             airLg.clearLayers();
-            j.stations.forEach(s => {
+            const stations = Array.isArray(j?.stations) ? j.stations : [];
+            stations.forEach(s => {
                 const m = L.ngonMarker([s.lat, s.lon], { renderer: R, shape: 'cross', radius: 6.5, color: '#1e1b4b', weight: 1, fillColor: s.color, fillOpacity: 0.95 });
                 const rd = Object.entries(s.readings).map(([k, v]) => `<strong>${esc(k)}</strong>: AQI ${v.aqi} (${fmt(v.value)} ${esc(v.unit)})`).join('<br>');
                 m.bindPopup(`<div style="font-family:var(--font-mono);font-size:11px;min-width:210px;color:#0f172a;">
@@ -174,7 +176,7 @@
                 m.on('click', ev => { M.notifyLayerClicked(ev); audit('click_airnow', s.id, s.lat, s.lon); });
                 airLg.addLayer(m);
             });
-            state.layers.airnow.status = `${j.count} Stationen`;
+            state.layers.airnow.status = `${stations.length} Stationen`;
         }, { minZoom: 4 });
 
         // ---------------- NDBC buoys --------------------------------------------------
@@ -183,7 +185,8 @@
             const bb = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(x => x.toFixed(2)).join(',');
             const j = await jget(`${API}/buoys?bbox=${bb}`);
             buoyLg.clearLayers();
-            j.buoys.forEach(s => {
+            const buoys = Array.isArray(j?.buoys) ? j.buoys : [];
+            buoys.forEach(s => {
                 const m = L.ngonMarker([s.lat, s.lon], { renderer: R, sides: 8, radius: 5.5, color: '#082f49', weight: 1.2, fillColor: s.storm ? '#ef4444' : '#38bdf8', fillOpacity: 0.95 });
                 m.bindPopup(`<div style="font-family:var(--font-mono);font-size:11px;min-width:200px;color:#0f172a;">
                     <div style="font-weight:bold;color:#0369a1;">⯃ [NOAA NDBC ${esc(s.id)}]</div>
@@ -195,14 +198,15 @@
                 m.on('click', ev => { M.notifyLayerClicked(ev); audit('click_buoy', s.id, s.lat, s.lon); });
                 buoyLg.addLayer(m);
             });
-            state.layers.buoys.status = `${j.count} Bojen`;
+            state.layers.buoys.status = `${buoys.length} Bojen`;
         }, { minZoom: 3 });
 
         // ---------------- USGS volcanoes ---------------------------------------------
         const volcLg = mkLayer('volc', 'Vulkane', '#b91c1c', true, async () => {
             const j = await jget(`${API}/volcanoes`);
             volcLg.clearLayers();
-            j.volcanoes.forEach(v => {
+            const volcanoes = Array.isArray(j?.volcanoes) ? j.volcanoes : [];
+            volcanoes.forEach(v => {
                 if (v.lat == null || v.lon == null) return;
                 const hot = v.level >= 3;
                 const m = L.ngonMarker([v.lat, v.lon], { renderer: R, shape: 'trapezoid', radius: hot ? 8 : 5.5, color: '#1c1917', weight: 1.2, fillColor: v.color, fillOpacity: 0.95 });
@@ -214,7 +218,7 @@
                 m.on('click', ev => { M.notifyLayerClicked(ev); audit('click_volcano', v.name, v.lat, v.lon); });
                 volcLg.addLayer(m);
             });
-            state.layers.volc.status = `${j.count} Vulkane / ${j.elevated} erhöht`;
+            state.layers.volc.status = `${volcanoes.length} Vulkane / ${Number(j?.elevated || 0)} erhöht`;
         }, { ttl: 1800000 });
 
         // ---------------- GDACS --------------------------------------------------------
@@ -222,7 +226,8 @@
         const gdacsLg = mkLayer('gdacs', 'GDACS', '#f59e0b', true, async () => {
             const j = await jget(`${API}/gdacs?days=14`);
             gdacsLg.clearLayers();
-            j.events.forEach(e => {
+            const gdacsEvents = Array.isArray(j?.events) ? j.events : [];
+            gdacsEvents.forEach(e => {
                 const col = e.alert === 'Red' ? '#ef4444' : e.alert === 'Orange' ? '#f97316' : '#84cc16';
                 const m = L.ngonMarker([e.lat, e.lon], { renderer: R, shape: 'star', radius: e.alert === 'Red' ? 9 : e.alert === 'Orange' ? 7.5 : 5, color: '#111827', weight: 1, fillColor: col, fillOpacity: 0.95 });
                 m.bindPopup(`<div style="font-family:var(--font-mono);font-size:11px;min-width:220px;color:#0f172a;">
@@ -233,10 +238,10 @@
                 m.on('click', ev => { M.notifyLayerClicked(ev); audit('click_gdacs', e.id, e.lat, e.lon); });
                 gdacsLg.addLayer(m);
             });
-            state.layers.gdacs.status = `${j.count} Ereignisse / ${j.red} rot / ${j.orange} orange`;
-            const reds = j.events.filter(e => e.alert === 'Red').map(e => e.id);
+            state.layers.gdacs.status = `${gdacsEvents.length} Ereignisse / ${Number(j?.red || 0)} rot / ${Number(j?.orange || 0)} orange`;
+            const reds = gdacsEvents.filter(e => e.alert === 'Red').map(e => e.id);
             const seen = state.seenGdacs || (state.seenGdacs = new Set(reds));
-            reds.filter(id => !seen.has(id)).forEach(id => { seen.add(id); const e = j.events.find(x => x.id === id); announce(`GDACS Rotalarm: ${e.name}`); });
+            reds.filter(id => !seen.has(id)).forEach(id => { seen.add(id); const e = gdacsEvents.find(x => x.id === id); if (e) announce(`GDACS Rotalarm: ${e.name}`); });
         }, { ttl: 900000 });
 
         // ---------------- USGS river gauges -------------------------------------------
@@ -246,7 +251,8 @@
             const bb = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(x => x.toFixed(3)).join(',');
             const j = await jget(`${API}/rivers?bbox=${bb}`);
             riverLg.clearLayers();
-            j.gauges.forEach(g => {
+            const gauges = Array.isArray(j?.gauges) ? j.gauges : [];
+            gauges.forEach(g => {
                 const m = L.ngonMarker([g.lat, g.lon], { renderer: R, sides: 3, rotation: Math.PI, radius: 5.5, color: '#083344', weight: 1.2, fillColor: '#22d3ee', fillOpacity: 0.95 });
                 m.bindPopup(`<div style="font-family:var(--font-mono);font-size:11px;min-width:200px;color:#0f172a;">
                     <div style="font-weight:bold;color:#0e7490;">💧 [USGS GAUGE ${esc(g.id)}]</div><strong>${esc(g.name)}</strong><br>
@@ -255,7 +261,7 @@
                 m.on('click', ev => { M.notifyLayerClicked(ev); audit('click_river', g.id, g.lat, g.lon); });
                 riverLg.addLayer(m);
             });
-            state.layers.rivers.status = `${j.count} Pegel`;
+            state.layers.rivers.status = `${gauges.length} Pegel`;
         }, { minZoom: 7 });
 
         // ---------------- Satellites (SGP4) -------------------------------------------

@@ -998,6 +998,7 @@ async function handleBridgeWeatherRadar(urlStr) {
                 }
             } catch (edgeErr) {
                 _clientInflight.delete(urlStr);
+                if (edgeErr && edgeErr.name === 'AbortError') throw edgeErr;
                 if (cachedEntry) {
                     return new Response(cachedEntry.body, { status: cachedEntry.status, headers: cachedEntry.headers });
                 }
@@ -1542,21 +1543,22 @@ async function handleBridgeWeatherRadar(urlStr) {
                     } catch (_) {}
                 }
 
-                // 2. Aviation Weather & METAR (e.g. NOAA AWC)
+                // 2. Aviation Weather & METAR (via local proxy /api/aviation/metar to prevent CORS errors)
                 if (combined.includes('metar') || combined.includes('taf') || combined.includes('aviation') || pIdLower.includes('awc')) {
                     try {
-                        const awcRes = await (window._originalFetch || fetch)(`https://aviationweather.gov/api/data/metar?format=geojson&bbox=${stLat - 1.5},${stLon - 1.5},${stLat + 1.5},${stLon + 1.5}`);
+                        const awcRes = await (window._originalFetch || fetch)(`/api/aviation/metar`);
                         if (awcRes.ok) {
                             const awcData = await awcRes.json();
-                            if (awcData.features && awcData.features.length > 0) {
-                                const metarProp = awcData.features[0].properties;
+                            const metarList = Array.isArray(awcData.metars) ? awcData.metars : (Array.isArray(awcData.features) ? awcData.features.map(f => f.properties) : []);
+                            if (metarList.length > 0) {
+                                const metarProp = metarList[0];
                                 return jsonResponse({
                                     status: 'ok',
                                     provider_id: provider.id,
                                     name: provider.name,
                                     agency: provider.agency,
                                     category: 'aviation_metar',
-                                    raw_metar: metarProp.rawOb || `METAR ${metarProp.id} ${metarProp.temp}C QNH${metarProp.altim}`,
+                                    raw_metar: metarProp.rawOb || `METAR ${metarProp.icaoId || metarProp.id} ${metarProp.temp}C`,
                                     flight_category: metarProp.fltcat || 'VFR',
                                     temperature_c: metarProp.temp,
                                     dew_point_c: metarProp.dewp,
@@ -2683,7 +2685,7 @@ const PRIMARY_US_STATIONS = [
 
 
 
-                const awcRes = await fetch(`https://aviationweather.gov/api/data/metar?format=geojson&bbox=${minLat},${minLon},${maxLat},${maxLon}`);
+                const awcRes = await window._originalFetch(`/api/aviation/metar`);
 
                 if (awcRes.ok) {
 
@@ -3704,7 +3706,7 @@ const PRIMARY_US_STATIONS = [
             } catch (_) {}
         }
 
-        // 18b. v3.0.0 Animal Tracker & Bio-Telemetry Serverless Fallback
+        // 18b. v3.0.1 Animal Tracker & Bio-Telemetry Serverless Fallback
         if (urlStr.includes('/api/telemetry/animals/track')) {
             return jsonResponse({ status: "ok", count: 0, distance_km: 0, path: [] });
         }

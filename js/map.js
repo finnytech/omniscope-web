@@ -4999,24 +4999,25 @@ class OperationsMap {
             return s;
         };
         const NON_CONVECTIVE_RE = /\b(freeze|frost|cold|chill|heat|fog|smoke|air quality|rip current|beach|surf|lakeshore|small craft|brisk wind|coastal|hydrologic|flood advisory|winter|snow|ice storm|blizzard|avalanche|red flag|fire weather|dust|ash|low water|dense fog|lake wind|wind advisory|wind chill)\b/i;
+        const MARINE_OFFSHORE_RE = /\b(bering sea|offshore|pacific side|coastal waters|marine|gale|seas|aleutian|st\. lawrence|pribilof)\b/i;
 
         if (Array.isArray(this.rawAlerts)) {
             this.rawAlerts.forEach(alert => {
                 const evt = (alert.event || '').toLowerCase();
+                const areaTxt = `${alert.area_description || ''} ${alert.area || ''}`;
                 const headlineTxt = `${alert.headline || ''} ${alert.description || ''}`;
                 const isTornado = evt.includes('tornado') || /tornado\s*\.\.\.\s*possible/i.test(headlineTxt);
                 const isTropical = evt.includes('tropical') || evt.includes('hurricane') || evt.includes('cyclone') || evt.includes('typhoon');
                 const gustVal = Number(alert.wind_gust_mph || 0);
                 const hailVal = Number(alert.hail_size_inches || 0);
 
-                if (!isTornado && !isTropical && NON_CONVECTIVE_RE.test(evt)) return;
+                if (!isTornado && !isTropical && (NON_CONVECTIVE_RE.test(evt) || MARINE_OFFSHORE_RE.test(areaTxt))) return;
 
                 const isConvectiveStorm =
                     evt.includes('severe thunderstorm') ||
                     evt.includes('supercell') ||
                     evt.includes('extreme wind warning') ||
-                    evt.includes('special marine warning') ||
-                    (evt.includes('storm warning') && !NON_CONVECTIVE_RE.test(evt)) ||
+                    (evt.includes('storm warning') && !NON_CONVECTIVE_RE.test(evt) && !MARINE_OFFSHORE_RE.test(areaTxt) && gustVal >= 50) ||
                     (evt.includes('high wind warning') && gustVal >= 60) ||
                     (evt.includes('special weather statement') && (gustVal >= 50 || hailVal >= 0.75 || /funnel|tornado|mesocyclone/i.test(headlineTxt)));
 
@@ -5071,7 +5072,72 @@ class OperationsMap {
                     motion_vector: motionDisplay,
                     motion_deg: alert.motion_deg !== undefined ? alert.motion_deg : null,
                     motion_kts: alert.motion_kts !== undefined ? alert.motion_kts : null,
+                    remark: (alert.description || alert.instruction || '').trim().slice(0, 180) || null,
                     tags: [alert.severity || 'Severe', alert.urgency || 'Immediate']
+                });
+            });
+        }
+
+        // 2b. Include Genuine Verified Severe IEM Local Storm Reports (LSR) & Spotter Reports
+        if (Array.isArray(this.rawSpotterReports)) {
+            this.rawSpotterReports.forEach(rep => {
+                if (!isFinite(rep.lat) || !isFinite(rep.lon)) return;
+                const repType = String(rep.type || 'STORM REPORT').toUpperCase();
+                const isTorRep = /TORNADO|FUNNEL|WALL CLOUD/.test(repType);
+                storms.push({
+                    id: rep.id || `snrep_${rep.lat}_${rep.lon}`,
+                    is_tornado: isTorRep,
+                    is_ground_confirmed: /TORNADO/.test(repType),
+                    type: isTorRep ? 'tornado' : 'severe',
+                    title: `📡 Spotter Report: ${rep.type} (${rep.source || 'Spotter Network'})`,
+                    event: `SPOTTER REPORT // ${repType}`,
+                    lat: Number(rep.lat),
+                    lon: Number(rep.lon),
+                    area: 'Spotter Field Sector',
+                    ef_scale: isTorRep ? 'SPOTTER VISUAL' : null,
+                    wind_speed: null,
+                    hail_size: null,
+                    motion_vector: null,
+                    remark: rep.description || null,
+                    tags: ['SPOTTER REPORT']
+                });
+            });
+        }
+
+        if (Array.isArray(this.rawLsrReports)) {
+            this.rawLsrReports.forEach((rep, idx) => {
+                if (!isFinite(rep.lat) || !isFinite(rep.lon)) return;
+                const tUp = String(rep.type || '').toUpperCase();
+                const magNum = parseFloat(rep.magnitude || '0');
+                const isSevereRep =
+                    /TORNADO|FUNNEL|TSTM WND|HAIL|FLASH FLOOD|LANDSLIDE/.test(tUp) ||
+                    (/WND GST/.test(tUp) && magNum >= 55);
+                if (!isSevereRep) return;
+
+                const isTor = /TORNADO|FUNNEL/.test(tUp);
+                const unitStr = String(rep.unit || '').trim();
+                const windSpd = /WND|GST/.test(tUp) && magNum > 0 ? `${Math.round(magNum)} ${unitStr || 'MPH'}` : null;
+                const hailSz = /HAIL/.test(tUp) && magNum > 0 ? `${magNum}"` : null;
+                const locName = [rep.city, rep.county, rep.state].filter(Boolean).join(', ') || 'NOAA WFO Sector';
+                const id = `lsr_${rep.wfo || 'us'}_${rep.valid || idx}_${rep.lat.toFixed(2)}_${rep.lon.toFixed(2)}`;
+                if (storms.some(s => s.id === id)) return;
+
+                storms.push({
+                    id,
+                    is_tornado: isTor,
+                    is_ground_confirmed: /TORNADO/.test(tUp),
+                    type: isTor ? 'tornado_ground' : (/HAIL|TSTM/.test(tUp) ? 'supercell' : 'severe'),
+                    title: `🌩️ IEM Report: ${rep.type}${magNum > 0 ? ` (${magNum} ${unitStr})` : ''} — ${locName}`,
+                    event: `IEM STORM REPORT // ${tUp}`,
+                    lat: Number(rep.lat),
+                    lon: Number(rep.lon),
+                    area: `${locName}${rep.wfo ? ` (WFO ${rep.wfo})` : ''}`,
+                    ef_scale: isTor ? 'STORM REPORT' : null,
+                    wind_speed: windSpd,
+                    hail_size: hailSz,
+                    motion_vector: null,
+                    remark: rep.remark ? `${rep.remark}${rep.valid ? ` [${rep.valid.replace('T', ' ').slice(0, 16)} UTC]` : ''}` : (rep.valid ? `Reported ${rep.valid.replace('T', ' ').slice(0, 16)} UTC` : null),
+                    tags: ['IEM LSR VERIFIED', rep.wfo ? `WFO ${rep.wfo}` : 'NOAA']
                 });
             });
         }
@@ -5211,6 +5277,7 @@ class OperationsMap {
                         <div class="pinned-path-info">
                             🎯 ZUGBAHN: ${ps.motion_vector || 'Kein offizieller NWS-Driftvektor gemeldet'}
                         </div>
+                        ${ps.remark ? `<div style="margin-top:4px;padding:4px 6px;background:rgba(15,23,42,0.75);border:1px solid #334155;border-radius:3px;color:#cbd5e1;font-size:0.64rem;line-height:1.35;">📝 ${(ps.remark || '').replace(/</g, '&lt;').slice(0, 220)}</div>` : ''}
                         <div class="pinned-actions-row">
                             <button class="pinned-action-btn target" id="btn-pin-target">🎯 ANVISIEREN</button>
                             <button class="pinned-action-btn" id="btn-pin-velocity" style="background:rgba(16,185,129,0.22);color:#34d399;border:1px solid #10b981;">💨 VELOCITY</button>
@@ -5299,6 +5366,7 @@ class OperationsMap {
                         <span class="storm-item-coords">${storm.lat.toFixed(4)}°, ${storm.lon.toFixed(4)}°</span>
                     </div>
                     <div class="storm-item-title">${storm.title}</div>
+                    ${storm.remark ? `<div style="font-size:0.62rem;color:#94a3b8;line-height:1.25;margin:2px 0;">📝 ${(storm.remark || '').replace(/</g, '&lt;').slice(0, 140)}</div>` : ''}
                     <div class="storm-item-metrics">
                         <span>💨 ${storm.wind_speed || '--'}</span>
                         <span>🧭 ${storm.motion_vector || '--'}</span>
@@ -5594,6 +5662,7 @@ class OperationsMap {
             if (!res.ok) return;
             const data = await res.json();
             const list = Array.isArray(data.reports) ? data.reports : [];
+            this.rawSpotterReports = list;
             this.spotterReportsLayer.clearLayers();
             const tag = document.getElementById('spotter-reports-count-tag');
             if (tag) tag.innerText = list.length;
@@ -5611,6 +5680,7 @@ class OperationsMap {
                     .bindPopup(`<div style="font-family:var(--font-mono);font-size:12px;"><b style="color:#ef4444;">${emoji} ${esc(rep.type)}</b><br/>${esc(rep.description)}<br/><small>${esc(rep.source)}</small></div>`)
                     .addTo(this.spotterReportsLayer);
             });
+            if (typeof this.updateLiveStormSidePanel === 'function') this.updateLiveStormSidePanel();
         } catch (e) {
             console.warn('[OmniScope] Spotter reports fetch error:', e);
         }
@@ -5700,6 +5770,7 @@ class OperationsMap {
             const d = await r.json();
             this.lsrReportsLayer.clearLayers();
             const reps = Array.isArray(d.reports) ? d.reports : [];
+            this.rawLsrReports = reps;
             const tag = document.getElementById('lsr-reports-count-tag');
             if (tag) tag.innerText = reps.length;
             reps.forEach(rep => {
@@ -5711,6 +5782,7 @@ class OperationsMap {
                 }).bindPopup(`<div style="font-family:var(--font-mono);font-size:11px;"><b style="color:${col};">🌩️ IEM LSR: ${esc(rep.type)}${esc(mag)}</b><br/>${esc(rep.city)}, ${esc(rep.state)}<br/><small>${esc(rep.valid)} // WFO: ${esc(rep.wfo)}</small>${rep.remark ? `<div style="margin-top:4px;color:#cbd5e1;">${esc(rep.remark)}</div>` : ''}</div>`)
                   .addTo(this.lsrReportsLayer);
             });
+            if (typeof this.updateLiveStormSidePanel === 'function') this.updateLiveStormSidePanel();
         } catch (_) {}
     }
 

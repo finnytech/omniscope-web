@@ -1,5 +1,5 @@
 /**
- * OmniScope OSINT — Bio-Telemetry & Wildlife Animal Tracker (MON-13 Red Panel // v3.0.0)
+ * OmniScope OSINT — Bio-Telemetry & Wildlife Animal Tracker (MON-03 Red Panel // v3.0.1)
  * Strict Zero-Fake Policy: Shows ONLY genuine provider telemetry, coordinates, paths & cams.
  */
 (function () {
@@ -394,7 +394,7 @@
                 }
             }
         } catch (err) {
-            console.warn('[MON-13 AnimalTracker] Load error:', err);
+            console.warn('[MON-03 AnimalTracker] Load error:', err);
         } finally {
             state.loading = false;
             applyFilter();
