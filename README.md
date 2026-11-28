@@ -9,7 +9,7 @@
 [![Production Live (Pages)](https://img.shields.io/badge/Live-omniscope--web.pages.dev-blue?style=for-the-badge)](https://omniscope-web.pages.dev)
 [![Deployed with Vercel](https://img.shields.io/badge/Deployed%20with-Vercel-000000?style=for-the-badge&logo=vercel&logoColor=white)](https://omniscope-web.vercel.app)
 [![Production Live (Vercel)](https://img.shields.io/badge/Live-omniscope--web.vercel.app-black?style=for-the-badge&logo=vercel)](https://omniscope-web.vercel.app)
-[![Chrome Extension (MV3)](https://img.shields.io/badge/Chrome_Extension-Side_Panel_v2.9.9-00f0ff?style=for-the-badge&logo=googlechrome&logoColor=white)](https://github.com/finnytech/omniscope-extension)
+[![Chrome Extension (MV3)](https://img.shields.io/badge/Chrome_Extension-Side_Panel_v3.0.0-00f0ff?style=for-the-badge&logo=googlechrome&logoColor=white)](https://github.com/finnytech/omniscope-extension)
 [![Edge Worker Live](https://img.shields.io/badge/Live-Cloudflare%20Worker-F38020?style=for-the-badge&logo=cloudflare)](https://omniscope-web.fuchsdany1984.workers.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
 [![Code of Conduct](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg?style=for-the-badge)](CODE_OF_CONDUCT.md)
@@ -38,7 +38,7 @@
 
 ---
 
-## 🧩 NEW: OmniScope OSINT Chrome Side Panel Extension (`v2.9.9`)
+## 🧩 NEW: OmniScope OSINT Chrome Side Panel Extension (`v3.0.0`)
 
 Monitor live Doppler radar, 4-model ensemble consensus, Sector Box-Scan weather stations, NOAA Tornado Alerts, USGS M2.5+ Earthquakes, 3-Axis Fluxgate Magnetometer Oscilloscope, and 56 verified webcams directly inside your **Chrome / Brave / Edge Side Panel**!
 
@@ -108,7 +108,7 @@ Add to `claude_desktop_config.json` or `.cursor/mcp.json`:
 | :--- | :--- | :--- |
 | **🌐 Web HUD (Cloudflare Pages)** | [`https://omniscope-web.pages.dev`](https://omniscope-web.pages.dev) | Primary global Anycast Edge Web Command Center. |
 | **▲ Web HUD (Vercel Production)** | [`https://omniscope-web.vercel.app`](https://omniscope-web.vercel.app) | High-speed Vercel global production mirror. |
-| **🧩 Chrome Side Panel Extension** | [`github.com/finnytech/omniscope-extension`](https://github.com/finnytech/omniscope-extension) | Official Manifest V3 Chrome / Brave / Edge Side Panel Extension (`v2.9.9`). |
+| **🧩 Chrome Side Panel Extension** | [`github.com/finnytech/omniscope-extension`](https://github.com/finnytech/omniscope-extension) | Official Manifest V3 Chrome / Brave / Edge Side Panel Extension (`v3.0.0`). |
 | **💻 OmniScope Web Repo** | [`github.com/finnytech/omniscope-web`](https://github.com/finnytech/omniscope-web) | Official Web Application & Edge Worker source code. |
 | **🛰️ OmniScope OSINT Repo** | [`github.com/finnytech/omniscope-osint`](https://github.com/finnytech/omniscope-osint) | Native Python FastAPI + SQLite Spatial DB + Desktop/Mobile hub. |
 | **🤖 OmniScope MCP Repo** | [`github.com/finnytech/omniscope-mcp`](https://github.com/finnytech/omniscope-mcp) | Standalone Model Context Protocol (MCP) server for AI agents. |

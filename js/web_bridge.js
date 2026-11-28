@@ -3704,6 +3704,54 @@ const PRIMARY_US_STATIONS = [
             } catch (_) {}
         }
 
+        // 18b. v3.0.0 Animal Tracker & Bio-Telemetry Serverless Fallback
+        if (urlStr.includes('/api/telemetry/animals/track')) {
+            return jsonResponse({ status: "ok", count: 0, distance_km: 0, path: [] });
+        }
+        if (urlStr.includes('/api/telemetry/animals')) {
+            const animals = [];
+            try {
+                const camsRes = await window._originalFetch('data/animal_cams.json');
+                if (camsRes && camsRes.ok) {
+                    const cams = await camsRes.json();
+                    if (Array.isArray(cams)) animals.push(...cams.map(c => ({ ...c, trackSupported: false, lastSeen: new Date().toISOString() })));
+                }
+            } catch (_) {}
+            try {
+                const bwRes = await window._originalFetch('https://app.birdweather.com/graphql', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ query: '{ detections(first: 10) { nodes { id timestamp confidence coords { lat lon } species { id commonName scientificName } station { id name } } } }' })
+                });
+                if (bwRes && bwRes.ok) {
+                    const bwJ = await bwRes.json();
+                    (bwJ?.data?.detections?.nodes || []).forEach(n => {
+                        if (n.coords && isFinite(n.coords.lat) && isFinite(n.coords.lon)) {
+                            animals.push({
+                                id: `bw-${n.station?.id || 'st'}-${n.id}`,
+                                name: n.species?.commonName || 'Avian Detection',
+                                commonName: n.species?.commonName || 'Bird Detection',
+                                species: n.species?.scientificName || 'Aves',
+                                category: 'birdweather',
+                                age: null,
+                                sex: null,
+                                confidence: n.confidence != null ? Math.round(Number(n.confidence) * 100) : null,
+                                lat: Number(n.coords.lat),
+                                lon: Number(n.coords.lon),
+                                lastSeen: n.timestamp || null,
+                                area: n.station?.name ? `Station: ${n.station.name}` : 'BirdWeather Node',
+                                source: 'BirdWeather Live Acoustics',
+                                trackSupported: false,
+                                hasLiveCam: false,
+                                stream: null
+                            });
+                        }
+                    });
+                }
+            } catch (_) {}
+            return jsonResponse({ status: "ok", count: animals.length, animals });
+        }
+
         // 18. v2.9.0 New Keyless Storm & Mobile Doppler Feeds (RadarHub, Spotter Reports, DOW, NCAR/EOL, APRS-IS)
         if (urlStr.includes('/api/radarhub') || urlStr.includes('/api/spotter-reports') || urlStr.includes('/api/dow-live') || urlStr.includes('/api/ncar-eol') || urlStr.includes('/api/telemetry/aprs')) {
             try {

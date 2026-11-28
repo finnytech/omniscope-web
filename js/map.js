@@ -1245,6 +1245,8 @@ class OperationsMap {
         this.rawAlerts = [];
         this.tornadoGroundLayer = L.layerGroup().addTo(this.map);
         this.chasersLayer = L.layerGroup().addTo(this.map);
+        this.animalsLayer = L.layerGroup().addTo(this.map);
+        this.animalPathLayer = L.layerGroup().addTo(this.map);
         this.rawChasers = [];
         this.chaserTrails = new Map();
         this.knownLiveChasers = new Set();
@@ -1808,6 +1810,7 @@ class OperationsMap {
             { topId: 'layer-radar', sideId: 'side-layer-radar', layer: null, isRadar: true },
             { topId: 'layer-traffic', sideId: 'side-layer-traffic', layer: this.trafficLayer },
             { topId: 'layer-chasers', sideId: 'side-layer-chasers', layer: this.chasersLayer },
+            { topId: 'layer-animals', sideId: 'side-layer-animals', layer: this.animalsLayer },
             { topId: 'layer-mobile-doppler', sideId: null, layer: this.mobileDopplerLayer },
             { topId: 'layer-spotter-reports', sideId: null, layer: this.spotterReportsLayer },
             { topId: 'layer-eol-aprs', sideId: null, layer: this.eolAprsLayer },
@@ -1919,6 +1922,9 @@ class OperationsMap {
                             } else {
                                 this.renderChasers(this.rawChasers);
                             }
+                        } else if (mapping.topId === 'layer-animals') {
+                            if (this.animalPathLayer && !this.map.hasLayer(this.animalPathLayer)) this.animalPathLayer.addTo(this.map);
+                            if (window.OmniAnimalTracker) window.OmniAnimalTracker.ensureLoaded();
                         } else if (mapping.topId === 'layer-mobile-doppler' && this.mobileDopplerLayer.getLayers().length === 0) {
                             this.fetchMobileDoppler();
                         } else if (mapping.topId === 'layer-spotter-reports' && this.spotterReportsLayer.getLayers().length === 0) {
@@ -1950,6 +1956,9 @@ class OperationsMap {
                             if (sideA) sideA.checked = false;
                         } else if (mapping.layer) {
                             if (this.map.hasLayer(mapping.layer)) this.map.removeLayer(mapping.layer);
+                            if (mapping.topId === 'layer-animals' && this.animalPathLayer && this.map.hasLayer(this.animalPathLayer)) {
+                                this.map.removeLayer(this.animalPathLayer);
+                            }
                         }
                     }
                 }

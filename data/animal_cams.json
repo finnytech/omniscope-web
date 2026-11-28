@@ -1,0 +1,153 @@
+[
+  {
+    "id": "cam-explore-bears",
+    "name": "Brooks Falls Brown Bears",
+    "commonName": "Brown Bear (Brooks River Sanctuary)",
+    "species": "Ursus arctos",
+    "category": "cam",
+    "age": "Mixed Adults & Cubs (Wild)",
+    "sex": "Mixed",
+    "lat": 58.5567,
+    "lon": -155.7867,
+    "area": "Katmai National Park, Alaska (USA)",
+    "source": "Explore.org Live Cam",
+    "providerUrl": "https://explore.org/livecams/brown-bears/brown-bear-salmon-cam-brooks-falls",
+    "hasLiveCam": true,
+    "stream": {
+      "type": "youtube",
+      "videoId": "vu7I315gQpU",
+      "embedUrl": "https://www.youtube.com/embed/vu7I315gQpU?autoplay=1&mute=1",
+      "verified": true
+    }
+  },
+  {
+    "id": "cam-explore-africa",
+    "name": "Mpala Wildlife Waterhole",
+    "commonName": "African Savannah Wildlife (Waterhole)",
+    "species": "Loxodonta africana / Panthera leo",
+    "category": "cam",
+    "age": "Wild Herds",
+    "sex": "Mixed",
+    "lat": 0.2925,
+    "lon": 36.8981,
+    "area": "Laikipia County, Kenya",
+    "source": "Explore.org Africa Live",
+    "providerUrl": "https://explore.org/livecams/african-wildlife/african-water-hole-animal-camera",
+    "hasLiveCam": true,
+    "stream": {
+      "type": "youtube",
+      "videoId": "-7GOA9KIWcs",
+      "embedUrl": "https://www.youtube.com/embed/-7GOA9KIWcs?autoplay=1&mute=1",
+      "verified": true
+    }
+  },
+  {
+    "id": "cam-explore-oceans",
+    "name": "Marine Reef & Shark Cam",
+    "commonName": "Marine Reef & Sharks",
+    "species": "Carcharhiniformes / Teleostei",
+    "category": "cam",
+    "age": "Wild Marine",
+    "sex": "Mixed",
+    "lat": 24.5551,
+    "lon": -81.7800,
+    "area": "Atlantic Coral Reef Sector",
+    "source": "Explore.org Oceans Live",
+    "providerUrl": "https://explore.org/livecams/oceans/shark-cam",
+    "hasLiveCam": true,
+    "stream": {
+      "type": "youtube",
+      "videoId": "hzt7mnCaYig",
+      "embedUrl": "https://www.youtube.com/embed/hzt7mnCaYig?autoplay=1&mute=1",
+      "verified": true
+    }
+  },
+  {
+    "id": "cam-explore-birds",
+    "name": "Raptor & Songbird Sanctuary Cam",
+    "commonName": "Wild Raptors & Songbirds",
+    "species": "Aves (Wild Avian)",
+    "category": "cam",
+    "age": "Wild Adults & Juveniles",
+    "sex": "Mixed",
+    "lat": 43.2550,
+    "lon": -91.7870,
+    "area": "North America Avian Corridor",
+    "source": "Explore.org Birds Live",
+    "providerUrl": "https://explore.org/livecams/birds",
+    "hasLiveCam": true,
+    "stream": {
+      "type": "youtube",
+      "videoId": "ngoZMdZ_jeA",
+      "embedUrl": "https://www.youtube.com/embed/ngoZMdZ_jeA?autoplay=1&mute=1",
+      "verified": true
+    }
+  },
+  {
+    "id": "cam-explore-nature",
+    "name": "Nature Wildlife Reserve Cam",
+    "commonName": "North American Wildlife Sanctuary",
+    "species": "Mammalia / Aves",
+    "category": "cam",
+    "age": "Wild Sanctuary",
+    "sex": "Mixed",
+    "lat": 45.1000,
+    "lon": -110.8000,
+    "area": "Greater Yellowstone Ecosystem, USA",
+    "source": "Explore.org Nature Live",
+    "providerUrl": "https://explore.org/livecams",
+    "hasLiveCam": true,
+    "stream": {
+      "type": "youtube",
+      "videoId": "m20bKZNdi98",
+      "embedUrl": "https://www.youtube.com/embed/m20bKZNdi98?autoplay=1&mute=1",
+      "verified": true
+    }
+  },
+  {
+    "id": "lila-lindenthal-cologne",
+    "name": "Lindenthal Camera Traps #1",
+    "commonName": "Fallow Deer / Red Fox (RGB+IR Camera Trap)",
+    "species": "Dama dama / Vulpes vulpes",
+    "category": "cam",
+    "age": "COCO-Tracked Sequences",
+    "sex": null,
+    "lat": 50.9317,
+    "lon": 6.9125,
+    "area": "Lindenthal Wildlife Park, Köln (DE)",
+    "source": "LILA BC (lila.science Azure Bucket)",
+    "providerUrl": "https://lila.science/datasets/lindenthal-camera-traps/",
+    "archiveUrl": "https://lilawildlife.blob.core.windows.net/lila-wildlife/lindenthal-camera-traps/lindenthal-camera-traps.zip",
+    "hasLiveCam": true,
+    "stream": {
+      "type": "archive_card",
+      "portalUrl": "https://lila.science/datasets/lindenthal-camera-traps/",
+      "bucketUrl": "https://lilawildlife.blob.core.windows.net/lila-wildlife/lindenthal-camera-traps/lindenthal-camera-traps.zip",
+      "notes": "Keyless LILA BC RGB/IR Video Sequences & COCO Track-IDs (Azure Blob Open Bucket)",
+      "verified": true
+    }
+  },
+  {
+    "id": "lila-snapshot-kruger",
+    "name": "Snapshot Kruger Trap Array",
+    "commonName": "Savannah Megafauna (Camera Trap Array)",
+    "species": "Loxodonta africana / Syncerus caffer / Panthera leo",
+    "category": "cam",
+    "age": "Wild Archive",
+    "sex": null,
+    "lat": -24.9947,
+    "lon": 31.5969,
+    "area": "Kruger National Park, South Africa",
+    "source": "LILA BC (Snapshot Kruger)",
+    "providerUrl": "https://lila.science/datasets/snapshot-kruger/",
+    "archiveUrl": "https://lilawildlife.blob.core.windows.net/lila-wildlife/",
+    "hasLiveCam": true,
+    "stream": {
+      "type": "archive_card",
+      "portalUrl": "https://lila.science/datasets/snapshot-kruger/",
+      "bucketUrl": "https://lilawildlife.blob.core.windows.net/lila-wildlife/",
+      "notes": "Keyless LILA BC Camera-Trap Sequences with Georeferenced Species & COCO Labels",
+      "verified": true
+    }
+  }
+]

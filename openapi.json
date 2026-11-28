@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OmniScope OSINT Tactical Edge API",
-    "version": "2.9.9",
+    "version": "3.0.0",
     "description": "Zero-key open-source tactical intelligence APIs for meteorological supercomputers, live Doppler radar, USGS seismic activity, space weather, and optical surveillance webcams.",
     "contact": {
       "name": "FinnyTech",

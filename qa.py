@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-OmniScope Pre-Release QA Verification Suite (v2.9.9)
+OmniScope Pre-Release QA Verification Suite (v3.0.0)
 Multi-Repository, Chrome Extension (MV3) & Release Bundle Automated Auditor
 FinnyTech Engineering & QA Architecture
 """
@@ -54,7 +54,7 @@ def run_cmd(cmd_list):
         return False, e.stderr.strip() or e.stdout.strip()
 
 print(f"\n{BOLD}{CYAN}========================================================================{RESET}")
-print(f"{BOLD}{CYAN}   OMNISCOPE OSINT v2.9.9 // AUTOMATED PRE-RELEASE QA AUDITOR (qa.py)   {RESET}")
+print(f"{BOLD}{CYAN}   OMNISCOPE OSINT v3.0.0 // AUTOMATED PRE-RELEASE QA AUDITOR (qa.py)   {RESET}")
 print(f"{BOLD}{CYAN}========================================================================{RESET}\n")
 
 # -------------------------------------------------------------------------
@@ -73,6 +73,8 @@ web_js_files = [
     PROJECT_ROOTS["web"] / "js" / "settings.js",
     PROJECT_ROOTS["web"] / "js" / "upgrade.js",
     PROJECT_ROOTS["web"] / "js" / "tv_multiview.js",
+    PROJECT_ROOTS["web"] / "js" / "animal_tracker.js",
+    PROJECT_ROOTS["web"] / "js" / "tornado_detector.js",
     PROJECT_ROOTS["web"] / "js" / "ram_cleaner.js"
 ]
 
@@ -268,7 +270,7 @@ apk_ok = apk_file.exists() and apk_file.stat().st_size > 500 * 1024
 record("Release", "Android Standalone Mobile APK (.apk)", apk_ok,
        f"{apk_file.stat().st_size / (1024*1024):.2f} MB (signed v2/v3 APK with v2.7.0 assets)")
 
-ext_zip = PROJECT_ROOTS["releases"] / "chrome" / "OmniScope-Chrome-Extension-v2.9.9.zip"
+ext_zip = PROJECT_ROOTS["releases"] / "chrome" / "OmniScope-Chrome-Extension-v3.0.0.zip"
 ext_zip_ok = False
 if ext_zip.exists() and ext_zip.stat().st_size > 200 * 1024:
     with zipfile.ZipFile(ext_zip, "r") as z:

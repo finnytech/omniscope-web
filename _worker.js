@@ -465,6 +465,8 @@ function _getLoadMetrics() {
 
 function _getEdgeCacheTtl(pathname) {
   if (pathname === "/api/telemetry/iss") return 15;
+  if (pathname === "/api/telemetry/animals") return 180;
+  if (pathname === "/api/telemetry/animals/track") return 1800;
   if (pathname === "/api/telemetry/chasers" || pathname === "/api/chaser-cams" || pathname === "/api/telemetry/flights" || pathname === "/api/aviation/military" || pathname === "/api/telemetry/events") return 45;
   if (pathname === "/api/radarhub" || pathname === "/api/dow-live" || pathname === "/api/spotter-reports" || pathname === "/api/telemetry/aprs" || pathname === "/api/telemetry/vessels" || pathname === "/api/maritime/baltic-ais") return 60;
   if (pathname === "/api/v2/health" || pathname === "/api/v2/kp" || pathname === "/api/v2/grid/de" || pathname === "/api/v2/threat" || pathname === "/api/v2/dwd-warnings" || pathname === "/api/v2/report/sitrep") return 90;
@@ -489,6 +491,9 @@ function _getProviderUpstreamTtl(host, pathname = "") {
   if (host.includes("opensky-network.org")) return 45;
   if (host.includes("eonet.gsfc.nasa.gov") || host.includes("ssd-api.jpl.nasa.gov") || host.includes("gdacs.org")) return 240;
   if (host.includes("onionoo.torproject.org") || host.includes("submarinecablemap.com") || host.includes("volcanoes.usgs.gov")) return 600;
+  if (host.includes("movebank.org") || host.includes("atn.ioos.us") || host.includes("oceantrack.org") || host.includes("obis.org") || host.includes("gbif.org")) return 1800;
+  if (host.includes("birdweather.com")) return 120;
+  if (host.includes("inaturalist.org")) return 300;
   return 60;
 }
 
@@ -543,7 +548,7 @@ async function safeUpstreamFetch(targetUrl, opts = {}) {
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), timeoutMs);
     const mergedHeaders = {
-      "User-Agent": "OmniScopeOSINT/2.9.9 (+https://omniscope-web.pages.dev)",
+      "User-Agent": "OmniScopeOSINT/3.0.0 (+https://omniscope-web.pages.dev)",
       "Accept": "application/geo+json, application/json;q=0.9, */*;q=0.8",
       ...customHeaders
     };
@@ -1801,7 +1806,7 @@ async function handleStorms() {
     timeoutMs: 6500,
     cacheTtlSec: 60,
     headers: {
-      "User-Agent": "OmniScopeOSINT/2.9.9 (+https://omniscope-web.pages.dev)",
+      "User-Agent": "OmniScopeOSINT/3.0.0 (+https://omniscope-web.pages.dev)",
       "Accept": "application/geo+json"
     }
   });
@@ -6112,7 +6117,7 @@ async function routeApiRequest(url, pathname, request, env) {
 
           edition: "Cloudflare Anycast Serverless Edge",
 
-          version: "2.9.9",
+          version: "3.0.0",
 
           zero_fake_policy: true,
 
@@ -6863,6 +6868,14 @@ const PRIMARY_US_STATIONS = [
         return handleChasers();
       }
 
+      if (pathname === "/api/telemetry/animals") {
+        return handleAnimalsTelemetry(url, request, env);
+      }
+
+      if (pathname === "/api/telemetry/animals/track") {
+        return handleAnimalTrack(url);
+      }
+
       if (pathname === "/api/storms" || pathname === "/api/telemetry/storms" || url.pathname === "/api/storms" || url.pathname === "/api/telemetry/storms") {
 
         return handleStorms();
@@ -7183,4 +7196,421 @@ async function handleBlitzortungStations(url) {
     active_thunderstorms: enriched.filter(s => s.is_thunderstorm).length,
     stations: enriched
   }, 200, { "Cache-Control": "public, max-age=60" });
+}
+
+// =============================================================================
+// ANIMAL TRACKER & BIO-TELEMETRY AGGREGATOR (v3.0.0 // KEYLESS & ZERO-FAKE)
+// =============================================================================
+let _animalFeedCache = { ts: 0, source: "", data: null };
+let _movebankStudyCache = { ts: 0, individuals: [] };
+
+const ATN_MARINE_DEPLOYMENTS = [
+  { datasetId: "atn_174822_spotted-seal_trajectory_20180414-20181103", name: "Spotted Seal #174822", commonName: "Spotted Seal (Argos Tag)", species: "Phoca largha", area: "Bering & Chukchi Sea (NOAA ATN)" },
+  { datasetId: "atn_174787_spotted-seal_trajectory_20180410-20180610", name: "Spotted Seal #174787", commonName: "Spotted Seal (Argos Tag)", species: "Phoca largha", area: "Bering Sea Shelf (NOAA ATN)" },
+  { datasetId: "atn_143956_spotted-seal_trajectory_20180410-20180901", name: "Spotted Seal #143956", commonName: "Spotted Seal (Argos Tag)", species: "Phoca largha", area: "Chukchi Sea Corridor (NOAA ATN)" }
+];
+
+function _haversineKm(lat1, lon1, lat2, lon2) {
+  const toRad = d => (d * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+async function _loadMovebankAlbatrosses() {
+  if (_movebankStudyCache.individuals.length > 0 && (Date.now() - _movebankStudyCache.ts) < 3600000) {
+    return _movebankStudyCache.individuals;
+  }
+  try {
+    const mbUrl = "https://www.movebank.org/movebank/service/public/json?study_id=2911040&sensor_type=gps&max_events_per_individual=20";
+    const r = await safeUpstreamFetch(mbUrl, { timeoutMs: 7000, cacheTtlSec: 3600 });
+    if (r.ok) {
+      const json = await r.json();
+      const rawInds = Array.isArray(json.individuals) ? json.individuals : [];
+      const parsed = rawInds.slice(0, 12).map(ind => {
+        const locs = Array.isArray(ind.locations) ? ind.locations.filter(l => isFinite(l.location_lat) && isFinite(l.location_long)) : [];
+        if (locs.length === 0) return null;
+        const latest = locs[locs.length - 1];
+        const tsIso = latest.timestamp ? new Date(Number(latest.timestamp)).toISOString() : null;
+        return {
+          id: `mb-2911040-${ind.individual_id || ind.individual_local_identifier}`,
+          name: `Albatross #${ind.individual_local_identifier || ind.individual_id}`,
+          commonName: "Waved Albatross (Galapagos GPS)",
+          species: ind.individual_taxon_canonical_name || "Phoebastria irrorata",
+          category: "movebank",
+          age: null,
+          sex: null,
+          lat: Number(latest.location_lat),
+          lon: Number(latest.location_long),
+          lastSeen: tsIso,
+          area: "Galapagos Marine Corridor (Movebank #2911040)",
+          source: "Movebank Public JSON",
+          trackSupported: locs.length >= 2,
+          trackProvider: "movebank",
+          embeddedTrack: locs.map(l => ({
+            lat: Number(l.location_lat),
+            lon: Number(l.location_long),
+            timestamp: l.timestamp ? new Date(Number(l.timestamp)).toISOString() : null
+          })),
+          hasLiveCam: false,
+          stream: null
+        };
+      }).filter(Boolean);
+      if (parsed.length > 0) {
+        _movebankStudyCache = { ts: Date.now(), individuals: parsed };
+      }
+      return parsed;
+    }
+  } catch (_) {}
+  return _movebankStudyCache.individuals || [];
+}
+
+async function handleAnimalsTelemetry(url, request, env) {
+  const srcFilter = (url.searchParams.get("source") || "all").toLowerCase();
+  const qFilter = (url.searchParams.get("q") || "").trim().toLowerCase();
+  const want = (s) => srcFilter === "all" || srcFilter === s;
+
+  const cacheHit = _animalFeedCache.data && _animalFeedCache.source === srcFilter && (Date.now() - _animalFeedCache.ts) < 120000;
+  if (cacheHit && !qFilter) {
+    return jsonResponse(_animalFeedCache.data, 200, { "Cache-Control": "public, max-age=180" });
+  }
+
+  const tasks = [];
+
+  // 1. Live Cams & LILA BC Camera-Trap Catalog
+  if (want("cams") || want("all")) {
+    tasks.push((async () => {
+      try {
+        let res = null;
+        if (env && env.ASSETS && request) {
+          res = await env.ASSETS.fetch(new Request(new URL("/data/animal_cams.json", request.url)));
+        }
+        if (!res || !res.ok) {
+          res = await fetch("https://omniscope-web.pages.dev/data/animal_cams.json", { cf: { cacheTtl: 3600, cacheEverything: true } });
+        }
+        if (res && res.ok) {
+          const list = await res.json();
+          return (Array.isArray(list) ? list : []).map(item => ({
+            ...item,
+            trackSupported: false,
+            lastSeen: new Date().toISOString()
+          }));
+        }
+      } catch (_) {}
+      return [];
+    })());
+  }
+
+  // 2. BirdWeather Live Audio Detections (Keyless GraphQL)
+  if (want("birdweather") || want("all")) {
+    tasks.push((async () => {
+      try {
+        const bwRes = await fetch("https://app.birdweather.com/graphql", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "User-Agent": "OmniScopeOSINT/3.0.0 (+https://omniscope-web.pages.dev)"
+          },
+          body: JSON.stringify({
+            query: "{ detections(first: 16) { nodes { id timestamp confidence coords { lat lon } species { id commonName scientificName } station { id name } } } }"
+          }),
+          cf: { cacheTtl: 120, cacheEverything: true }
+        });
+        if (!bwRes.ok) return [];
+        const bwJson = await bwRes.json();
+        const nodes = bwJson?.data?.detections?.nodes || [];
+        return nodes.filter(n => n.coords && isFinite(n.coords.lat) && isFinite(n.coords.lon)).map(n => ({
+          id: `bw-${n.station?.id || "st"}-${n.id || n.species?.id || Math.round(n.coords.lat * 100)}`,
+          name: `${n.species?.commonName || "Avian Detection"}`,
+          commonName: n.species?.commonName || "Bird Detection",
+          species: n.species?.scientificName || "Aves",
+          category: "birdweather",
+          age: null,
+          sex: null,
+          confidence: n.confidence != null ? Math.round(Number(n.confidence) * 100) : null,
+          lat: Number(n.coords.lat),
+          lon: Number(n.coords.lon),
+          lastSeen: n.timestamp || null,
+          area: n.station?.name ? `Station: ${n.station.name}` : "BirdWeather Acoustic Node",
+          stationId: n.station?.id || null,
+          speciesId: n.species?.id || null,
+          source: "BirdWeather Live Acoustics",
+          trackSupported: Boolean(n.station?.id),
+          trackProvider: "birdweather",
+          hasLiveCam: false,
+          stream: null
+        }));
+      } catch (_) {
+        return [];
+      }
+    })());
+  }
+
+  // 3. Marine Telemetry: NOAA/IOOS ATN ERDDAP + OTN GeoServer + OBIS Sharks
+  if (want("marine") || want("all")) {
+    tasks.push((async () => {
+      const marineOut = [];
+      const [atnSettled, otnSettled, obisSettled] = await Promise.allSettled([
+        Promise.all(ATN_MARINE_DEPLOYMENTS.map(async (dep) => {
+          const lastUrl = `https://atn.ioos.us/erddap/tabledap/${dep.datasetId}.json?time,latitude,longitude&orderByMax(%22time%22)`;
+          const r = await safeUpstreamFetch(lastUrl, { timeoutMs: 5500, cacheTtlSec: 3600 });
+          if (!r.ok) return null;
+          const j = await r.json();
+          const row = j?.table?.rows?.[0];
+          if (!row || !isFinite(Number(row[1])) || !isFinite(Number(row[2]))) return null;
+          return {
+            id: `atn-${dep.datasetId}`,
+            name: dep.name,
+            commonName: dep.commonName,
+            species: dep.species,
+            category: "marine",
+            age: null,
+            sex: null,
+            lat: Number(row[1]),
+            lon: Number(row[2]),
+            lastSeen: row[0] || null,
+            area: dep.area,
+            source: "NOAA/IOOS ATN ERDDAP",
+            datasetId: dep.datasetId,
+            trackSupported: true,
+            trackProvider: "erddap",
+            hasLiveCam: false,
+            stream: null
+          };
+        })),
+        safeUpstreamFetch("https://members.oceantrack.org/geoserver/wfs?service=WFS&version=1.1.0&request=GetFeature&typeName=otn:animals&outputFormat=application/json&maxFeatures=10", { timeoutMs: 5500, cacheTtlSec: 1800 }).then(r => r.ok ? r.json() : null),
+        safeUpstreamFetch("https://api.obis.org/v3/occurrence?taxonid=105814&size=8", { timeoutMs: 5500, cacheTtlSec: 1800 }).then(r => r.ok ? r.json() : null)
+      ]);
+
+      if (atnSettled.status === "fulfilled" && Array.isArray(atnSettled.value)) {
+        atnSettled.value.forEach(item => { if (item) marineOut.push(item); });
+      }
+      if (otnSettled.status === "fulfilled" && otnSettled.value?.features) {
+        for (const f of otnSettled.value.features) {
+          const coords = f.geometry?.coordinates;
+          const p = f.properties || {};
+          if (!Array.isArray(coords) || !isFinite(coords[0]) || !isFinite(coords[1])) continue;
+          marineOut.push({
+            id: `otn-${f.id || p.catalognumber || Math.round(coords[1] * 100)}`,
+            name: p.catalognumber || p.animal_id || p.commonname || "OTN Tagged Animal",
+            commonName: p.commonname || p.scientificname || "OTN Acoustic Tag",
+            species: p.scientificname || "Marine Tag",
+            category: "marine",
+            age: p.lifestage || null,
+            sex: p.sex || null,
+            lengthM: p.length != null ? Number(p.length) : null,
+            lat: Number(coords[1]),
+            lon: Number(coords[0]),
+            lastSeen: p.datecollected || p.datelastmodified || null,
+            area: p.collectioncode ? `OTN ${p.collectioncode} (${p.institutioncode || "OTN"})` : "Ocean Tracking Network",
+            source: "Ocean Tracking Network (WFS)",
+            trackSupported: false,
+            hasLiveCam: false,
+            stream: null
+          });
+        }
+      }
+      if (obisSettled.status === "fulfilled" && Array.isArray(obisSettled.value?.results)) {
+        for (const r of obisSettled.value.results) {
+          if (!isFinite(r.decimalLatitude) || !isFinite(r.decimalLongitude)) continue;
+          marineOut.push({
+            id: `obis-${r.id || r.occurrenceID || Math.round(r.decimalLatitude * 1000)}`,
+            name: r.organismID ? `Tag ${String(r.organismID).slice(0, 18)}` : (r.scientificName || "OBIS Shark/Ray"),
+            commonName: r.vernacularName || r.scientificName || "Marine Predator",
+            species: r.scientificName || "Elasmobranchii",
+            category: "marine",
+            age: r.lifeStage || null,
+            sex: r.sex || null,
+            lat: Number(r.decimalLatitude),
+            lon: Number(r.decimalLongitude),
+            lastSeen: r.eventDate || null,
+            area: r.datasetName ? String(r.datasetName).slice(0, 56) : "OBIS Marine Telemetry",
+            taxonId: r.taxonID || r.aphiaID || "105814",
+            source: "OBIS Marine Telemetry",
+            trackSupported: true,
+            trackProvider: "obis",
+            hasLiveCam: false,
+            stream: null
+          });
+        }
+      }
+      return marineOut;
+    })());
+  }
+
+  // 4. Movebank Public JSON (Strictly cached 3600s & single-flight!)
+  if (want("movebank") || want("all")) {
+    tasks.push(_loadMovebankAlbatrosses());
+  }
+
+  // 5. Verified Live Sightings & Telemetry (iNaturalist + GBIF MachineObservation)
+  if (want("sightings") || want("all")) {
+    tasks.push((async () => {
+      const out = [];
+      const [inatRes, gbifRes] = await Promise.allSettled([
+        safeUpstreamFetch("https://api.inaturalist.org/v1/observations?iconic_taxa=Mammalia,Aves,Reptilia&geo=true&quality_grade=research&per_page=10&order=desc&order_by=observed_on", { timeoutMs: 5500, cacheTtlSec: 300 }).then(r => r.ok ? r.json() : null),
+        safeUpstreamFetch("https://api.gbif.org/v1/occurrence/search?basisOfRecord=MACHINE_OBSERVATION&hasCoordinate=true&year=2025,2026&limit=8", { timeoutMs: 5500, cacheTtlSec: 1800 }).then(r => r.ok ? r.json() : null)
+      ]);
+      if (inatRes.status === "fulfilled" && Array.isArray(inatRes.value?.results)) {
+        for (const o of inatRes.value.results) {
+          const coords = o.geojson?.coordinates;
+          if (!Array.isArray(coords) || !isFinite(coords[0]) || !isFinite(coords[1])) continue;
+          const photoUrl = o.photos?.[0]?.url ? o.photos[0].url.replace("square", "medium") : null;
+          out.push({
+            id: `inat-${o.id}`,
+            name: o.taxon?.preferred_common_name || o.taxon?.name || `Sighting #${o.id}`,
+            commonName: o.taxon?.preferred_common_name || o.taxon?.name || "Wildlife Sighting",
+            species: o.taxon?.name || o.species_guess || "Animalia",
+            category: "sightings",
+            age: null,
+            sex: null,
+            lat: Number(coords[1]),
+            lon: Number(coords[0]),
+            lastSeen: o.time_observed_at || o.observed_on || null,
+            area: o.place_guess || "Global Field Observation",
+            photoUrl,
+            providerUrl: o.uri || null,
+            source: "iNaturalist Research Grade",
+            trackSupported: false,
+            hasLiveCam: false,
+            stream: null
+          });
+        }
+      }
+      if (gbifRes.status === "fulfilled" && Array.isArray(gbifRes.value?.results)) {
+        for (const g of gbifRes.value.results) {
+          if (!isFinite(g.decimalLatitude) || !isFinite(g.decimalLongitude)) continue;
+          out.push({
+            id: `gbif-${g.key}`,
+            name: g.vernacularName || g.species || g.scientificName || `GBIF #${g.key}`,
+            commonName: g.vernacularName || g.species || "Automated Sensor Sighting",
+            species: g.scientificName || g.species || "Animalia",
+            category: "sightings",
+            age: g.lifeStage || null,
+            sex: g.sex || null,
+            lat: Number(g.decimalLatitude),
+            lon: Number(g.decimalLongitude),
+            lastSeen: g.eventDate || null,
+            area: [g.countryCode, g.locality].filter(Boolean).join(" // ") || "GBIF Machine Observation",
+            source: "GBIF Bio-Sensor",
+            trackSupported: false,
+            hasLiveCam: false,
+            stream: null
+          });
+        }
+      }
+      return out;
+    })());
+  }
+
+  const settled = await Promise.allSettled(tasks);
+  let animals = [];
+  for (const s of settled) {
+    if (s.status === "fulfilled" && Array.isArray(s.value)) {
+      animals.push(...s.value);
+    }
+  }
+
+  if (qFilter) {
+    animals = animals.filter(a =>
+      `${a.name || ""} ${a.commonName || ""} ${a.species || ""} ${a.area || ""} ${a.source || ""}`.toLowerCase().includes(qFilter)
+    );
+  }
+
+  const payload = {
+    status: "ok",
+    count: animals.length,
+    source: srcFilter,
+    updated_at: new Date().toISOString(),
+    animals
+  };
+
+  if (!qFilter) {
+    _animalFeedCache = { ts: Date.now(), source: srcFilter, data: payload };
+  }
+  return jsonResponse(payload, 200, { "Cache-Control": "public, max-age=180" });
+}
+
+async function handleAnimalTrack(url) {
+  const id = url.searchParams.get("id") || "";
+  const provider = (url.searchParams.get("provider") || "").toLowerCase();
+  const dataset = url.searchParams.get("dataset") || "";
+  const taxon = url.searchParams.get("taxon") || "";
+  const stationId = url.searchParams.get("stationId") || "";
+
+  let path = [];
+
+  if (provider === "movebank") {
+    const inds = await _loadMovebankAlbatrosses();
+    const match = inds.find(a => a.id === id);
+    if (match && Array.isArray(match.embeddedTrack)) {
+      path = match.embeddedTrack;
+    }
+  } else if (provider === "erddap" && dataset) {
+    try {
+      const safeDs = dataset.replace(/[^a-zA-Z0-9_-]/g, "");
+      const trajUrl = `https://atn.ioos.us/erddap/tabledap/${safeDs}.json?time,latitude,longitude`;
+      const r = await safeUpstreamFetch(trajUrl, { timeoutMs: 6500, cacheTtlSec: 3600 });
+      if (r.ok) {
+        const j = await r.json();
+        const rows = (j?.table?.rows || []).filter(row => isFinite(Number(row[1])) && isFinite(Number(row[2])));
+        const step = Math.max(1, Math.floor(rows.length / 100));
+        for (let i = 0; i < rows.length; i += step) {
+          path.push({ timestamp: rows[i][0], lat: Number(rows[i][1]), lon: Number(rows[i][2]) });
+        }
+        if (rows.length > 0) {
+          const last = rows[rows.length - 1];
+          const tail = path[path.length - 1];
+          if (!tail || tail.lat !== Number(last[1]) || tail.lon !== Number(last[2])) {
+            path.push({ timestamp: last[0], lat: Number(last[1]), lon: Number(last[2]) });
+          }
+        }
+      }
+    } catch (_) {}
+  } else if (provider === "obis" && taxon) {
+    try {
+      const safeTaxon = encodeURIComponent(taxon);
+      const r = await safeUpstreamFetch(`https://api.obis.org/v3/occurrence?taxonid=${safeTaxon}&size=50`, { timeoutMs: 5500, cacheTtlSec: 1800 });
+      if (r.ok) {
+        const j = await r.json();
+        path = (j.results || [])
+          .filter(o => isFinite(o.decimalLatitude) && isFinite(o.decimalLongitude))
+          .sort((a, b) => String(a.eventDate || "").localeCompare(String(b.eventDate || "")))
+          .map(o => ({ timestamp: o.eventDate || null, lat: Number(o.decimalLatitude), lon: Number(o.decimalLongitude) }));
+      }
+    } catch (_) {}
+  } else if (provider === "birdweather" && stationId) {
+    try {
+      const bwRes = await fetch("https://app.birdweather.com/graphql", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "User-Agent": "OmniScopeOSINT/3.0.0" },
+        body: JSON.stringify({
+          query: `{ detections(first: 20, stationIds: ["${String(stationId).replace(/[^0-9]/g, "")}"]) { nodes { timestamp coords { lat lon } species { commonName } } } }`
+        })
+      });
+      if (bwRes.ok) {
+        const bwJ = await bwRes.json();
+        path = (bwJ?.data?.detections?.nodes || [])
+          .filter(n => n.coords && isFinite(n.coords.lat) && isFinite(n.coords.lon))
+          .reverse()
+          .map(n => ({ timestamp: n.timestamp, lat: Number(n.coords.lat), lon: Number(n.coords.lon), label: n.species?.commonName || null }));
+      }
+    } catch (_) {}
+  }
+
+  let totalKm = 0;
+  for (let i = 1; i < path.length; i++) {
+    totalKm += _haversineKm(path[i - 1].lat, path[i - 1].lon, path[i].lat, path[i].lon);
+  }
+
+  return jsonResponse({
+    status: "ok",
+    id,
+    provider,
+    count: path.length,
+    distance_km: Math.round(totalKm * 10) / 10,
+    path
+  }, 200, { "Cache-Control": "public, max-age=1800" });
 }
