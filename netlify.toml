@@ -8,7 +8,13 @@
 [[headers]]
   for = "/"
   [headers.values]
-    Cache-Control = "public, max-age=60, stale-while-revalidate=300"
+    Cache-Control = "public, max-age=0, must-revalidate"
+    X-Omni-Cloud-Node = "netlify"
+
+[[headers]]
+  for = "/index.html"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
     X-Omni-Cloud-Node = "netlify"
 
 [[headers]]
