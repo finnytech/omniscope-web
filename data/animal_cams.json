@@ -120,7 +120,8 @@
     "archiveUrl": "https://lilawildlife.blob.core.windows.net/lila-wildlife/lindenthal-camera-traps/lindenthal-camera-traps.zip",
     "hasLiveCam": true,
     "stream": {
-      "type": "archive_card",
+      "type": "lila_bucket",
+      "dataset": "lindenthal",
       "portalUrl": "https://lila.science/datasets/lindenthal-camera-traps/",
       "bucketUrl": "https://lilawildlife.blob.core.windows.net/lila-wildlife/lindenthal-camera-traps/lindenthal-camera-traps.zip",
       "notes": "Keyless LILA BC RGB/IR Video Sequences & COCO Track-IDs (Azure Blob Open Bucket)",
@@ -140,13 +141,62 @@
     "area": "Kruger National Park, South Africa",
     "source": "LILA BC (Snapshot Kruger)",
     "providerUrl": "https://lila.science/datasets/snapshot-kruger/",
-    "archiveUrl": "https://lilawildlife.blob.core.windows.net/lila-wildlife/",
+    "archiveUrl": "https://lilawildlife.blob.core.windows.net/lila-wildlife/snapshot-safari/KRU/",
     "hasLiveCam": true,
     "stream": {
-      "type": "archive_card",
+      "type": "lila_bucket",
+      "dataset": "kruger",
       "portalUrl": "https://lila.science/datasets/snapshot-kruger/",
-      "bucketUrl": "https://lilawildlife.blob.core.windows.net/lila-wildlife/",
+      "bucketUrl": "https://lilawildlife.blob.core.windows.net/lila-wildlife/snapshot-safari/KRU/",
       "notes": "Keyless LILA BC Camera-Trap Sequences with Georeferenced Species & COCO Labels",
+      "verified": true
+    }
+  },
+  {
+    "id": "lila-wcs-global",
+    "name": "WCS Wildlife Camera Traps",
+    "commonName": "Global Wildlife Conservation Traps",
+    "species": "Mammalia / Aves (WCS Bucket)",
+    "category": "cam",
+    "age": "Wild Sequences",
+    "sex": null,
+    "lat": -3.4653,
+    "lon": -62.2159,
+    "area": "WCS Conservation Reserves (Keyless Bucket)",
+    "source": "LILA BC (WCS Camera Traps)",
+    "providerUrl": "https://lila.science/datasets/wcscameratraps/",
+    "archiveUrl": "https://lilawildlife.blob.core.windows.net/lila-wildlife/wcs-unzipped/",
+    "hasLiveCam": true,
+    "stream": {
+      "type": "lila_bucket",
+      "dataset": "wcs",
+      "portalUrl": "https://lila.science/datasets/wcscameratraps/",
+      "bucketUrl": "https://lilawildlife.blob.core.windows.net/lila-wildlife/wcs-unzipped/",
+      "notes": "Keyless WCS Camera-Trap Sequences direkt aus dem LILA BC Azure Open Bucket",
+      "verified": true
+    }
+  },
+  {
+    "id": "lila-desert-lion",
+    "name": "Desert Lion / Cheetah Trap Cam",
+    "commonName": "Acinonyx jubatus / Desert Megafauna",
+    "species": "Acinonyx jubatus / Panthera leo",
+    "category": "cam",
+    "age": "Wild Sequences",
+    "sex": null,
+    "lat": -19.2500,
+    "lon": 13.5500,
+    "area": "Kunene / Skeleton Coast, Namibia",
+    "source": "LILA BC (Desert Lion Bucket)",
+    "providerUrl": "https://lila.science/datasets/desert-lion/",
+    "archiveUrl": "https://lilawildlife.blob.core.windows.net/lila-wildlife/desert-lion-camera-traps/",
+    "hasLiveCam": true,
+    "stream": {
+      "type": "lila_bucket",
+      "dataset": "desert-lion",
+      "portalUrl": "https://lila.science/datasets/desert-lion/",
+      "bucketUrl": "https://lilawildlife.blob.core.windows.net/lila-wildlife/desert-lion-camera-traps/",
+      "notes": "Keyless Namibia Desert Camera-Trap Sequences aus dem LILA BC Open Bucket",
       "verified": true
     }
   }

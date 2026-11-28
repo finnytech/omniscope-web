@@ -467,6 +467,8 @@ function _getEdgeCacheTtl(pathname) {
   if (pathname === "/api/telemetry/iss") return 15;
   if (pathname === "/api/telemetry/animals") return 180;
   if (pathname === "/api/telemetry/animals/track") return 1800;
+  if (pathname === "/api/telemetry/animals/lila-stream") return 3600;
+  if (pathname === "/api/telemetry/animals/lila-frame") return 604800;
   if (pathname === "/api/telemetry/chasers" || pathname === "/api/chaser-cams" || pathname === "/api/telemetry/flights" || pathname === "/api/aviation/military" || pathname === "/api/telemetry/events") return 45;
   if (pathname === "/api/radarhub" || pathname === "/api/dow-live" || pathname === "/api/spotter-reports" || pathname === "/api/telemetry/aprs" || pathname === "/api/telemetry/vessels" || pathname === "/api/maritime/baltic-ais") return 60;
   if (pathname === "/api/v2/health" || pathname === "/api/v2/kp" || pathname === "/api/v2/grid/de" || pathname === "/api/v2/threat" || pathname === "/api/v2/dwd-warnings" || pathname === "/api/v2/report/sitrep") return 90;
@@ -7041,6 +7043,14 @@ const PRIMARY_US_STATIONS = [
         return handleAnimalTrack(url);
       }
 
+      if (pathname === "/api/telemetry/animals/lila-stream") {
+        return handleLilaStream(url, request);
+      }
+
+      if (pathname === "/api/telemetry/animals/lila-frame") {
+        return handleLilaFrame(url, request);
+      }
+
       if (pathname === "/api/storms" || pathname === "/api/telemetry/storms" || url.pathname === "/api/storms" || url.pathname === "/api/telemetry/storms") {
 
         return handleStorms();
@@ -7778,4 +7788,330 @@ async function handleAnimalTrack(url) {
     distance_km: Math.round(totalKm * 10) / 10,
     path
   }, 200, { "Cache-Control": "public, max-age=1800" });
+}
+
+// =============================================================================
+// LILA BC BUCKET LIVE STREAMING (ZIP64 BYTE-RANGE & AZURE BLOB SEQUENCES)
+// =============================================================================
+const _LILA_ZIP_URLS = [
+  "https://lilawildlife.blob.core.windows.net/lila-wildlife/lindenthal-camera-traps/lindenthal-camera-traps.zip",
+  "https://storage.googleapis.com/public-datasets-lila/lindenthal-camera-traps/lindenthal-camera-traps.zip"
+];
+const _LILA_AZ_BASE = "https://lilawildlife.blob.core.windows.net/lila-wildlife";
+const _lilaStreamCache = new Map();
+
+function _readUint64LE(dv, off) {
+  const lo = dv.getUint32(off, true);
+  const hi = dv.getUint32(off + 4, true);
+  return hi * 4294967296 + lo;
+}
+
+async function _fetchRangeWithFallback(urls, start, end) {
+  for (const u of urls) {
+    try {
+      const r = await fetch(u, { headers: { Range: `bytes=${start}-${end}` } });
+      if (r.status === 206 || r.status === 200) {
+        return new Uint8Array(await r.arrayBuffer());
+      }
+    } catch (_) {}
+  }
+  return null;
+}
+
+async function _loadLindenthalSequences() {
+  const cached = _lilaStreamCache.get("lindenthal");
+  if (cached && (Date.now() - cached.ts) < 3600000) return cached.data;
+
+  // 1. Determine total ZIP size via HEAD
+  let total = 0;
+  for (const u of _LILA_ZIP_URLS) {
+    try {
+      const hr = await fetch(u, { method: "HEAD" });
+      if (hr.ok) {
+        const cl = Number(hr.headers.get("content-length") || 0);
+        if (cl > 65536) { total = cl; break; }
+      }
+    } catch (_) {}
+  }
+  if (!total) throw new Error("Lindenthal bucket HEAD failed");
+
+  // 2. Read tail 64 KB for EOCD & ZIP64 Locator
+  const tailStart = total - 65536;
+  const tail = await _fetchRangeWithFallback(_LILA_ZIP_URLS, tailStart, total - 1);
+  if (!tail || tail.length < 22) throw new Error("Lindenthal EOCD range failed");
+  const tdv = new DataView(tail.buffer, tail.byteOffset, tail.byteLength);
+  let eocd = -1;
+  for (let i = tail.length - 22; i >= 0; i--) {
+    if (tdv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error("EOCD not found");
+
+  let cdOff = tdv.getUint32(eocd + 16, true);
+  let cdSize = tdv.getUint32(eocd + 12, true);
+  if (eocd >= 20 && tdv.getUint32(eocd - 20, true) === 0x07064b50) {
+    const z64Off = _readUint64LE(tdv, eocd - 12);
+    const zb = await _fetchRangeWithFallback(_LILA_ZIP_URLS, z64Off, z64Off + 63);
+    if (zb && zb.length >= 56) {
+      const zdv = new DataView(zb.buffer, zb.byteOffset, zb.byteLength);
+      cdSize = _readUint64LE(zdv, 40);
+      cdOff = _readUint64LE(zdv, 48);
+    }
+  }
+  if (!cdOff || !cdSize || cdSize > 8000000) throw new Error("Invalid Central Directory");
+
+  // 3. Read Central Directory & parse stored JPEG frames + test.json
+  const cdb = await _fetchRangeWithFallback(_LILA_ZIP_URLS, cdOff, cdOff + cdSize - 1);
+  if (!cdb) throw new Error("Central Directory read failed");
+  const cdv = new DataView(cdb.buffer, cdb.byteOffset, cdb.byteLength);
+  const dec = new TextDecoder("utf-8");
+
+  let p = 0;
+  let testJsonMeta = null;
+  const seqMap = new Map();
+
+  while (p + 46 <= cdb.length) {
+    if (cdv.getUint32(p, true) !== 0x02014b50) break;
+    const comp = cdv.getUint16(p + 10, true);
+    let crcSize = cdv.getUint32(p + 20, true);
+    const uncomp = cdv.getUint32(p + 24, true);
+    const fnLen = cdv.getUint16(p + 28, true);
+    const exLen = cdv.getUint16(p + 30, true);
+    const cmLen = cdv.getUint16(p + 32, true);
+    let lfhOff = cdv.getUint32(p + 42, true);
+
+    if (lfhOff === 0xffffffff || crcSize === 0xffffffff) {
+      let ep = p + 46 + fnLen;
+      const eEnd = Math.min(cdb.length, ep + exLen);
+      while (ep + 4 <= eEnd) {
+        const eid = cdv.getUint16(ep, true);
+        const esz = cdv.getUint16(ep + 2, true);
+        if (eid === 0x0001) {
+          let dp = ep + 4;
+          if (uncomp === 0xffffffff) dp += 8;
+          if (crcSize === 0xffffffff) { crcSize = _readUint64LE(cdv, dp); dp += 8; }
+          if (lfhOff === 0xffffffff) { lfhOff = _readUint64LE(cdv, dp); }
+          break;
+        }
+        ep += 4 + esz;
+      }
+    }
+
+    const name = dec.decode(cdb.subarray(p + 46, p + 46 + fnLen));
+    if (comp === 0 && crcSize > 0) {
+      if (name === "lindenthal-camera-traps/lindenthal_coco/test.json") {
+        testJsonMeta = { lfh: lfhOff, size: crcSize };
+      } else {
+        const m = name.match(/^lindenthal-camera-traps\/lindenthal_coco\/images\/([^/]+)\/color\/(\d+)\.jpg$/i);
+        if (m) {
+          const seqId = m[1];
+          const frameNum = Number(m[2]);
+          if (!seqMap.has(seqId)) seqMap.set(seqId, []);
+          seqMap.get(seqId).push({
+            seqId,
+            frameNum,
+            fileName: `${seqId}/color/${m[2]}.jpg`,
+            lfh: lfhOff,
+            size: crcSize
+          });
+        }
+      }
+    }
+    p += 46 + fnLen + exLen + cmLen;
+  }
+
+  // 4. Read COCO test.json annotations (categories, bboxes, track_ids, timestamps)
+  const annByFile = new Map();
+  if (testJsonMeta) {
+    try {
+      const jb = await _fetchRangeWithFallback(_LILA_ZIP_URLS, testJsonMeta.lfh, testJsonMeta.lfh + testJsonMeta.size + 384);
+      if (jb && jb.length > 30) {
+        const jdv = new DataView(jb.buffer, jb.byteOffset, jb.byteLength);
+        if (jdv.getUint32(0, true) === 0x04034b50) {
+          const ds = 30 + jdv.getUint16(26, true) + jdv.getUint16(28, true);
+          const coco = JSON.parse(dec.decode(jb.subarray(ds, ds + testJsonMeta.size)));
+          const cats = new Map((coco.categories || []).map(c => [c.id, c.name]));
+          const imgAnns = new Map();
+          for (const a of (coco.annotations || [])) {
+            if (!imgAnns.has(a.image_id)) imgAnns.set(a.image_id, []);
+            imgAnns.get(a.image_id).push({
+              species: cats.get(a.category_id) || "wildlife",
+              bbox: Array.isArray(a.bbox) ? a.bbox : null,
+              trackId: a.attributes?.track_id ?? null
+            });
+          }
+          for (const img of (coco.images || [])) {
+            annByFile.set(img.file_name, {
+              width: img.width || 848,
+              height: img.height || 480,
+              datetime: img.datetime || null,
+              annotations: imgAnns.get(img.id) || []
+            });
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  // 5. Build playable sequences (COCO-annotated sequences first, then full burst clips)
+  const sequences = [];
+  for (const [seqId, frames] of seqMap.entries()) {
+    frames.sort((a, b) => a.frameNum - b.frameNum);
+    let hasCoco = false;
+    const speciesSet = new Set();
+    const mapped = frames.slice(0, 90).map(fr => {
+      const meta = annByFile.get(fr.fileName);
+      if (meta && meta.annotations.length > 0) {
+        hasCoco = true;
+        meta.annotations.forEach(an => speciesSet.add(an.species));
+      }
+      return {
+        frameNum: fr.frameNum,
+        name: fr.fileName,
+        width: meta?.width || 848,
+        height: meta?.height || 480,
+        datetime: meta?.datetime || `${seqId.slice(0, 4)}-${seqId.slice(4, 6)}-${seqId.slice(6, 8)} ${seqId.slice(8, 10)}:${seqId.slice(10, 12)}:${seqId.slice(12, 14)} UTC`,
+        annotations: meta?.annotations || [],
+        url: `/api/telemetry/animals/lila-frame?dataset=lindenthal&o=${fr.lfh}&s=${fr.size}`
+      };
+    });
+    const spList = [...speciesSet];
+    sequences.push({
+      seqId,
+      label: `SEQ ${seqId.slice(0, 4)}-${seqId.slice(4, 6)}-${seqId.slice(6, 8)} ${seqId.slice(8, 10)}:${seqId.slice(10, 12)} (${frames.length} Frames${spList.length ? ` • ${spList.join(", ")}` : ""})`,
+      hasCoco,
+      totalZipFrames: frames.length,
+      speciesTags: spList,
+      frames: mapped
+    });
+  }
+
+  sequences.sort((a, b) => Number(b.hasCoco) - Number(a.hasCoco) || b.totalZipFrames - a.totalZipFrames);
+  const result = { dataset: "lindenthal", source: "LILA BC Azure Open Bucket (ZIP64 Range Stream)", sequences: sequences.slice(0, 15) };
+  _lilaStreamCache.set("lindenthal", { ts: Date.now(), data: result });
+  return result;
+}
+
+async function _loadAzurePrefixSequences(datasetKey, prefix, labelPrefix) {
+  const cached = _lilaStreamCache.get(datasetKey);
+  if (cached && (Date.now() - cached.ts) < 3600000) return cached.data;
+
+  const listUrl = `${_LILA_AZ_BASE}?restype=container&comp=list&maxresults=240&prefix=${encodeURIComponent(prefix)}`;
+  const r = await safeUpstreamFetch(listUrl, { timeoutMs: 8000, cacheTtlSec: 3600 });
+  if (!r.ok) throw new Error(`Azure container list HTTP ${r.status}`);
+  const xml = await r.text();
+  const names = [...xml.matchAll(/<Name>([^<]+)<\/Name>/g)]
+    .map(m => m[1])
+    .filter(n => /\.(jpe?g|png)$/i.test(n));
+
+  const seqMap = new Map();
+  for (const name of names) {
+    const parts = name.split("/");
+    const seqId = parts.length >= 2 ? parts.slice(Math.max(0, parts.length - 3), parts.length - 1).join("/") : datasetKey;
+    if (!seqMap.has(seqId)) seqMap.set(seqId, []);
+    const fileLabel = parts[parts.length - 1];
+    const speciesHint = parts.find(seg => /^[a-z]+ [a-z]+$/i.test(seg)) || "";
+    seqMap.get(seqId).push({
+      frameNum: seqMap.get(seqId).length + 1,
+      name: fileLabel,
+      datetime: speciesHint ? `${speciesHint} // ${seqId}` : seqId,
+      annotations: speciesHint ? [{ species: speciesHint, bbox: null, trackId: null }] : [],
+      url: `${_LILA_AZ_BASE}/${name.split("/").map(encodeURIComponent).join("/")}`
+    });
+  }
+
+  const sequences = [...seqMap.entries()].map(([seqId, frames]) => ({
+    seqId,
+    label: `${labelPrefix} // ${seqId} (${frames.length} Frames)`,
+    hasCoco: false,
+    totalZipFrames: frames.length,
+    speciesTags: [],
+    frames
+  }));
+
+  const result = { dataset: datasetKey, source: "LILA BC Azure Blob Container (Direct Open Bucket)", sequences: sequences.slice(0, 20) };
+  _lilaStreamCache.set(datasetKey, { ts: Date.now(), data: result });
+  return result;
+}
+
+async function handleLilaStream(url) {
+  const dataset = (url.searchParams.get("dataset") || "lindenthal").toLowerCase();
+  try {
+    let payload;
+    if (dataset === "lindenthal") {
+      payload = await _loadLindenthalSequences();
+    } else if (dataset === "kruger") {
+      payload = await _loadAzurePrefixSequences("kruger", "snapshot-safari/KRU/KRU_public/", "Snapshot Kruger");
+    } else if (dataset === "wcs") {
+      payload = await _loadAzurePrefixSequences("wcs", "wcs-unzipped/animals/", "WCS Trap");
+    } else if (dataset === "desert-lion") {
+      payload = await _loadAzurePrefixSequences("desert-lion", "desert-lion-camera-traps/annotated-imgs/", "Desert Lion");
+    } else {
+      return jsonResponse({ status: "error", message: "Unsupported LILA dataset", sequences: [] }, 400);
+    }
+    return jsonResponse({ status: "ok", ...payload }, 200, { "Cache-Control": "public, max-age=3600" });
+  } catch (err) {
+    return jsonResponse({ status: "error", dataset, message: String(err?.message || err), sequences: [] }, 502);
+  }
+}
+
+async function handleLilaFrame(url, request) {
+  const dataset = (url.searchParams.get("dataset") || "lindenthal").toLowerCase();
+  const offset = Number(url.searchParams.get("o"));
+  const size = Number(url.searchParams.get("s"));
+
+  if (dataset !== "lindenthal" || !Number.isFinite(offset) || !Number.isFinite(size) || offset < 0 || size < 100 || size > 5000000) {
+    return jsonResponse({ status: "error", message: "Invalid byte range frame parameters" }, 400);
+  }
+
+  // Check Cloudflare Edge Cache first
+  let cacheKey = null;
+  if (typeof caches !== "undefined" && caches.default && request) {
+    cacheKey = new Request(url.toString(), { method: "GET" });
+    const hit = await caches.default.match(cacheKey);
+    if (hit) return hit;
+  }
+
+  // Single HTTP Range request covering Local File Header (30 + filename + extra <= 384) + JPEG payload
+  const raw = await _fetchRangeWithFallback(_LILA_ZIP_URLS, offset, offset + size + 384);
+  if (!raw || raw.length < 34) {
+    return jsonResponse({ status: "error", message: "Upstream bucket range failed" }, 502);
+  }
+  const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+  if (dv.getUint32(0, true) !== 0x04034b50) {
+    return jsonResponse({ status: "error", message: "Invalid ZIP Local File Header" }, 502);
+  }
+  const fnLen = dv.getUint16(26, true);
+  const exLen = dv.getUint16(28, true);
+  const dataStart = 30 + fnLen + exLen;
+  if (dataStart + size > raw.length) {
+    // Fallback second exact range if extra headers exceeded 384 bytes
+    const exact = await _fetchRangeWithFallback(_LILA_ZIP_URLS, offset + dataStart, offset + dataStart + size - 1);
+    if (!exact) return jsonResponse({ status: "error", message: "Frame slice read failed" }, 502);
+    const resp = new Response(exact, {
+      status: 200,
+      headers: {
+        "Content-Type": "image/jpeg",
+        "Cache-Control": "public, max-age=86400, s-maxage=604800",
+        "Access-Control-Allow-Origin": "*"
+      }
+    });
+    if (cacheKey && caches.default) {
+      try { await caches.default.put(cacheKey, resp.clone()); } catch (_) {}
+    }
+    return resp;
+  }
+
+  const jpgBytes = raw.slice(dataStart, dataStart + size);
+  const resp = new Response(jpgBytes, {
+    status: 200,
+    headers: {
+      "Content-Type": "image/jpeg",
+      "Cache-Control": "public, max-age=86400, s-maxage=604800",
+      "Access-Control-Allow-Origin": "*"
+    }
+  });
+  if (cacheKey && caches.default) {
+    try { await caches.default.put(cacheKey, resp.clone()); } catch (_) {}
+  }
+  return resp;
 }

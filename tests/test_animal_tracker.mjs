@@ -51,3 +51,18 @@ const dataTrack = await resTrack.json();
 assert.equal(dataTrack.status, 'ok');
 assert.ok(dataTrack.count >= 2 && dataTrack.distance_km > 0, `Expected real seal track points + km, got count=${dataTrack.count}, km=${dataTrack.distance_km}`);
 console.log(`✅ Worker /api/telemetry/animals/track ERDDAP trajectory: ${dataTrack.count} fixes, ${dataTrack.distance_km} km`);
+
+// 5. Verify LILA BC real bucket streaming (/lila-stream + /lila-frame JPEG byte-range)
+const resLila = await worker.fetch(new Request('https://omniscope-web.pages.dev/api/telemetry/animals/lila-stream?dataset=lindenthal'), mockEnv, {});
+assert.equal(resLila.status, 200);
+const dataLila = await resLila.json();
+assert.equal(dataLila.status, 'ok');
+assert.ok(Array.isArray(dataLila.sequences) && dataLila.sequences.length >= 1, 'Expected >=1 Lindenthal sequences');
+const firstFrameUrl = dataLila.sequences[0]?.frames?.[0]?.url;
+assert.ok(firstFrameUrl && firstFrameUrl.includes('/api/telemetry/animals/lila-frame'), `Expected frame proxy URL, got ${firstFrameUrl}`);
+const resFrame = await worker.fetch(new Request('https://omniscope-web.pages.dev' + firstFrameUrl), mockEnv, {});
+assert.equal(resFrame.status, 200);
+assert.equal(resFrame.headers.get('content-type'), 'image/jpeg');
+const jpgBytes = new Uint8Array(await resFrame.arrayBuffer());
+assert.ok(jpgBytes[0] === 0xff && jpgBytes[1] === 0xd8 && jpgBytes[2] === 0xff, 'Expected authentic JPEG header FF D8 FF');
+console.log(`✅ Worker LILA BC bucket stream: ${dataLila.sequences.length} sequences, verified live JPEG (${jpgBytes.length} bytes)`);

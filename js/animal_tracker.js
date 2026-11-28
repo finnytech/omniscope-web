@@ -112,8 +112,8 @@
             ? `🧹 HIDE PATH${state.activePathData?.distance_km ? ` (${state.activePathData.distance_km} km)` : ''}`
             : (a.trackSupported ? '〰️ SHOW PATH (MON-01)' : '〰️ KEIN PFAD VERFÜGBAR');
         const camBtnDisabled = !a.hasLiveCam;
-        const camBtnLabel = a.stream?.type === 'archive_card'
-            ? '📷 LILA ARCHIVE (MON-02)'
+        const camBtnLabel = (a.stream?.type === 'lila_bucket' || a.stream?.type === 'archive_card')
+            ? '📡 BUCKET STREAM → MON-02'
             : (a.hasLiveCam ? '📹 LIVE CAM → MON-02' : '📹 KEINE LIVE-CAM');
 
         const ageText = a.age || 'Nicht gemeldet';
@@ -297,8 +297,187 @@
         renderDossier();
     }
 
+    let _lilaPlayerTimer = null;
+
+    function stopLilaBucketPlayer() {
+        if (_lilaPlayerTimer) {
+            clearInterval(_lilaPlayerTimer);
+            _lilaPlayerTimer = null;
+        }
+    }
+
+    async function mountLilaBucketPlayer(target, animal) {
+        stopLilaBucketPlayer();
+        const ds = animal.stream?.dataset || (animal.id.includes('kruger') ? 'kruger' : (animal.id.includes('wcs') ? 'wcs' : (animal.id.includes('desert') ? 'desert-lion' : 'lindenthal')));
+
+        target.innerHTML = `
+            <div class="lila-player-shell" style="position:relative;width:100%;height:100%;background:#04070f;display:flex;flex-direction:column;font-family:var(--font-mono,monospace);color:#f8fafc;overflow:hidden;">
+                <div style="display:flex;align-items:center;gap:6px;padding:5px 8px;background:rgba(30,6,11,0.94);border-bottom:1px solid rgba(239,68,68,0.45);flex-wrap:wrap;z-index:3;">
+                    <span style="background:#dc2626;color:#fff;font-size:10px;font-weight:800;padding:2px 6px;border-radius:3px;">📡 LILA BUCKET LIVE</span>
+                    <select id="lila-seq-select" style="flex:1;min-width:140px;max-width:290px;background:#0f172a;color:#e2e8f0;border:1px solid #ef4444;border-radius:3px;font-size:10px;padding:2px 5px;font-family:inherit;">
+                        <option>Lade Bucket-Sequenzen...</option>
+                    </select>
+                    <button id="lila-btn-prev" title="Vorheriger Frame" style="padding:2px 6px;font-size:10px;background:#1e293b;color:#f8fafc;border:1px solid #475569;border-radius:3px;cursor:pointer;">⏮</button>
+                    <button id="lila-btn-play" title="Play / Pause" style="padding:2px 8px;font-size:10px;background:#dc2626;color:#fff;border:1px solid #f87171;border-radius:3px;cursor:pointer;font-weight:700;">⏸ PAUSE</button>
+                    <button id="lila-btn-next" title="Nächster Frame" style="padding:2px 6px;font-size:10px;background:#1e293b;color:#f8fafc;border:1px solid #475569;border-radius:3px;cursor:pointer;">⏭</button>
+                    <button id="lila-btn-fps" title="Abspielgeschwindigkeit" style="padding:2px 6px;font-size:10px;background:#0f172a;color:#38bdf8;border:1px solid #0284c7;border-radius:3px;cursor:pointer;">4 FPS</button>
+                    <button id="lila-btn-bbox" title="COCO Bounding Boxes & Track-ID" style="padding:2px 6px;font-size:10px;background:rgba(16,185,129,0.22);color:#34d399;border:1px solid #10b981;border-radius:3px;cursor:pointer;">🎯 COCO</button>
+                    ${animal.stream?.portalUrl ? `<a href="${esc(animal.stream.portalUrl)}" target="_blank" rel="noopener noreferrer" title="Quell-Dataset auf lila.science öffnen" style="margin-left:auto;padding:2px 6px;font-size:10px;background:rgba(15,23,42,0.9);color:#94a3b8;border:1px solid #334155;border-radius:3px;text-decoration:none;">↗ Quelle</a>` : ''}
+                </div>
+                <div style="position:relative;flex:1;min-height:0;background:#000;display:flex;align-items:center;justify-content:center;overflow:hidden;">
+                    <img id="lila-live-img" alt="${esc(animal.name)}" style="max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain;display:block;" />
+                    <svg id="lila-bbox-svg" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;"></svg>
+                    <div id="lila-status-overlay" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(2,6,23,0.72);font-size:12px;color:#fca5a5;">
+                        ⏳ Verbinde mit LILA BC Cloud-Bucket (${esc(ds)})...
+                    </div>
+                    <div id="lila-hud-bar" style="position:absolute;left:8px;right:8px;bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 8px;background:rgba(2,6,23,0.78);border:1px solid rgba(239,68,68,0.45);border-radius:3px;font-size:10px;color:#e2e8f0;pointer-events:none;">
+                        <span id="lila-hud-left">${esc(animal.name)} // Initialisiere...</span>
+                        <span id="lila-hud-right" style="color:#fda4af;">--</span>
+                    </div>
+                </div>
+            </div>
+        `;
+
+        try {
+            const res = await fetch(`/api/telemetry/animals/lila-stream?dataset=${encodeURIComponent(ds)}`);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const data = await res.json();
+            const sequences = Array.isArray(data.sequences) ? data.sequences : [];
+            const seqSel = document.getElementById('lila-seq-select');
+            const imgEl = document.getElementById('lila-live-img');
+            const svgEl = document.getElementById('lila-bbox-svg');
+            const ovEl = document.getElementById('lila-status-overlay');
+            const hudL = document.getElementById('lila-hud-left');
+            const hudR = document.getElementById('lila-hud-right');
+            const btnPlay = document.getElementById('lila-btn-play');
+            const btnPrev = document.getElementById('lila-btn-prev');
+            const btnNext = document.getElementById('lila-btn-next');
+            const btnFps = document.getElementById('lila-btn-fps');
+            const btnBbox = document.getElementById('lila-btn-bbox');
+
+            if (!seqSel || !imgEl) return;
+            if (sequences.length === 0) {
+                if (ovEl) ovEl.innerHTML = `<span style="color:#f87171;">Keine Frames im Bucket-Prefix gefunden.</span>`;
+                return;
+            }
+
+            seqSel.innerHTML = sequences.map((s, i) => `<option value="${i}">${esc(s.label)}</option>`).join('');
+
+            const pState = {
+                seqIdx: 0,
+                frameIdx: 0,
+                playing: true,
+                fpsList: [2, 4, 8, 12],
+                fpsPos: 1,
+                showBbox: true
+            };
+
+            function drawCocoBoxes(frame) {
+                if (!svgEl) return;
+                if (!pState.showBbox || !Array.isArray(frame?.annotations) || frame.annotations.length === 0) {
+                    svgEl.innerHTML = '';
+                    return;
+                }
+                const w = frame.width || imgEl.naturalWidth || 848;
+                const h = frame.height || imgEl.naturalHeight || 480;
+                const rect = imgEl.getBoundingClientRect();
+                if (!rect.width || !rect.height) return;
+                const scale = Math.min(rect.width / w, rect.height / h);
+                const offX = (rect.width - w * scale) / 2;
+                const offY = (rect.height - h * scale) / 2;
+
+                svgEl.innerHTML = frame.annotations.filter(a => Array.isArray(a.bbox) && a.bbox.length === 4).map(a => {
+                    const [bx, by, bw, bh] = a.bbox;
+                    const x = offX + bx * scale;
+                    const y = offY + by * scale;
+                    const rw = bw * scale;
+                    const rh = bh * scale;
+                    const lbl = `${esc(a.species)}${a.trackId != null ? ` #T${a.trackId}` : ''}`;
+                    return `
+                        <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${rw.toFixed(1)}" height="${rh.toFixed(1)}" fill="rgba(16,185,129,0.08)" stroke="#34d399" stroke-width="2" />
+                        <rect x="${x.toFixed(1)}" y="${Math.max(0, y - 16).toFixed(1)}" width="${Math.max(70, lbl.length * 6.8).toFixed(1)}" height="16" fill="#059669" rx="2" />
+                        <text x="${(x + 4).toFixed(1)}" y="${Math.max(11, y - 4).toFixed(1)}" fill="#ffffff" font-size="10" font-weight="bold" font-family="monospace">${lbl}</text>
+                    `;
+                }).join('');
+            }
+
+            function renderCurrentFrame() {
+                if (!document.body.contains(imgEl)) { stopLilaBucketPlayer(); return; }
+                const seq = sequences[pState.seqIdx];
+                if (!seq || !seq.frames || seq.frames.length === 0) return;
+                const fr = seq.frames[pState.frameIdx % seq.frames.length];
+                imgEl.onload = () => {
+                    if (ovEl) ovEl.style.display = 'none';
+                    drawCocoBoxes(fr);
+                };
+                imgEl.src = fr.url;
+                // Preload next 2 frames for smooth playback
+                for (let look = 1; look <= 2; look++) {
+                    const nf = seq.frames[(pState.frameIdx + look) % seq.frames.length];
+                    if (nf?.url) { const pre = new Image(); pre.src = nf.url; }
+                }
+                const spStr = (fr.annotations || []).map(a => `${a.species}${a.trackId != null ? ` #${a.trackId}` : ''}`).join(', ');
+                if (hudL) hudL.textContent = `SEQ ${seq.seqId} // FRAME ${pState.frameIdx + 1}/${seq.frames.length}${spStr ? ` // 🎯 ${spStr}` : ''}`;
+                if (hudR) hudR.textContent = fr.datetime || fr.name || ds.toUpperCase();
+            }
+
+            function restartTicker() {
+                stopLilaBucketPlayer();
+                if (!pState.playing) return;
+                const fps = pState.fpsList[pState.fpsPos];
+                _lilaPlayerTimer = setInterval(() => {
+                    if (!document.body.contains(imgEl)) { stopLilaBucketPlayer(); return; }
+                    const seq = sequences[pState.seqIdx];
+                    if (!seq || !seq.frames.length) return;
+                    pState.frameIdx = (pState.frameIdx + 1) % seq.frames.length;
+                    renderCurrentFrame();
+                }, Math.round(1000 / fps));
+            }
+
+            seqSel.addEventListener('change', () => {
+                pState.seqIdx = Math.max(0, Math.min(sequences.length - 1, Number(seqSel.value) || 0));
+                pState.frameIdx = 0;
+                renderCurrentFrame();
+            });
+            btnPlay?.addEventListener('click', () => {
+                pState.playing = !pState.playing;
+                btnPlay.textContent = pState.playing ? '⏸ PAUSE' : '▶ PLAY';
+                btnPlay.style.background = pState.playing ? '#dc2626' : '#059669';
+                restartTicker();
+            });
+            btnPrev?.addEventListener('click', () => {
+                const len = sequences[pState.seqIdx]?.frames?.length || 1;
+                pState.frameIdx = (pState.frameIdx - 1 + len) % len;
+                renderCurrentFrame();
+            });
+            btnNext?.addEventListener('click', () => {
+                const len = sequences[pState.seqIdx]?.frames?.length || 1;
+                pState.frameIdx = (pState.frameIdx + 1) % len;
+                renderCurrentFrame();
+            });
+            btnFps?.addEventListener('click', () => {
+                pState.fpsPos = (pState.fpsPos + 1) % pState.fpsList.length;
+                btnFps.textContent = `${pState.fpsList[pState.fpsPos]} FPS`;
+                restartTicker();
+            });
+            btnBbox?.addEventListener('click', () => {
+                pState.showBbox = !pState.showBbox;
+                btnBbox.style.opacity = pState.showBbox ? '1' : '0.45';
+                const seq = sequences[pState.seqIdx];
+                drawCocoBoxes(seq?.frames?.[pState.frameIdx]);
+            });
+
+            renderCurrentFrame();
+            restartTicker();
+        } catch (err) {
+            const ovEl = document.getElementById('lila-status-overlay');
+            if (ovEl) ovEl.innerHTML = `<span style="color:#f87171;">LILA Bucket Stream Fehler: ${esc(err.message || err)}</span>`;
+        }
+    }
+
     window.streamAnimalCamToMon2 = function (animal) {
         if (!animal || !animal.hasLiveCam || !animal.stream) return;
+        stopLilaBucketPlayer();
         window._lastMapNodeClick = Date.now();
         if (window.OmniScopeMultiView && typeof window.OmniScopeMultiView.restoreSingleWebcamMode === 'function') {
             window.OmniScopeMultiView.restoreSingleWebcamMode();
@@ -312,11 +491,12 @@
         const typePill = document.getElementById('mon02-active-type-pill');
         const banner = document.getElementById('cam-telemetry-banner');
 
+        const isBucket = animal.stream.type === 'lila_bucket' || animal.stream.type === 'archive_card';
         const label = `🐾 WILDLIFE CAM // ${animal.name.toUpperCase()}`;
         if (titleEl) titleEl.innerText = label;
         if (topTitle) topTitle.innerText = label;
         if (typePill) {
-            typePill.innerHTML = animal.stream.type === 'archive_card' ? '📷 LILA BC CAMERA TRAP' : '🔴 LIVE WILDLIFE STREAM';
+            typePill.innerHTML = isBucket ? '📡 LILA BC BUCKET STREAM' : '🔴 LIVE WILDLIFE STREAM';
             typePill.style.background = 'rgba(220,38,38,0.24)';
             typePill.style.color = '#fca5a5';
             typePill.style.borderColor = '#ef4444';
@@ -341,20 +521,7 @@
                 </div>
             `;
         } else {
-            target.innerHTML = `
-                <div style="width:100%;height:100%;padding:16px;box-sizing:border-box;background:radial-gradient(circle at top,#22090d 0%,#05070e 100%);color:#f8fafc;font-family:var(--font-mono,monospace);display:flex;flex-direction:column;justify-content:space-between;">
-                    <div>
-                        <div style="color:#ef4444;font-weight:800;font-size:12px;letter-spacing:1px;">📷 LILA BC CAMERA-TRAP ARCHIVE // KEYLESS OPEN BUCKET</div>
-                        <h3 style="margin:6px 0;font-size:16px;color:#fff;">${esc(animal.name)}</h3>
-                        <div style="color:#cbd5e1;font-size:12px;line-height:1.5;">${esc(animal.commonName)} (<i>${esc(animal.species)}</i>)<br>${esc(animal.area)}</div>
-                        <p style="margin-top:10px;font-size:11px;color:#94a3b8;line-height:1.5;">${esc(animal.stream.notes || 'Offenes COCO-Metadaten & Kamerafallen-Videoarchiv')}</p>
-                    </div>
-                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                        ${animal.stream.portalUrl ? `<a href="${esc(animal.stream.portalUrl)}" target="_blank" rel="noopener noreferrer" class="ops-btn" style="padding:7px 12px;background:#dc2626;color:#fff;text-decoration:none;border-radius:4px;font-size:11px;font-weight:700;">🌐 LILA DATASET ÖFFNEN</a>` : ''}
-                        ${animal.stream.bucketUrl ? `<a href="${esc(animal.stream.bucketUrl)}" target="_blank" rel="noopener noreferrer" class="ops-btn" style="padding:7px 12px;background:#1e293b;border:1px solid #ef4444;color:#fca5a5;text-decoration:none;border-radius:4px;font-size:11px;font-weight:700;">☁️ AZURE BUCKET / COCO ZIP</a>` : ''}
-                    </div>
-                </div>
-            `;
+            mountLilaBucketPlayer(target, animal);
         }
     };
 
