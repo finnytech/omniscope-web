@@ -357,13 +357,17 @@ async function handleWeatherRadar(url, fetchFn = fetch) {
     }
   }
 
+  // Client browsers load RainViewer manifests & tiles directly via their own IP (100 req/IP/min ToU).
+  // Only fetch RainViewer manifest in the Worker with heavy Edge caching if an API consumer explicitly asks for rainviewer.
   let rvData = { radar: { past: [], nowcast: [] }, satellite: { infrared: [] } };
-  try {
-    const rvRes = await fetchFn("https://api.rainviewer.com/public/weather-maps.json");
-    if (rvRes.ok) {
-      rvData = await rvRes.json();
-    }
-  } catch (_) {}
+  if (p === "rainviewer" || p === "rainviewer_radar_grid") {
+    try {
+      const rvRes = await safeUpstreamFetch("https://api.rainviewer.com/public/weather-maps.json", { timeoutMs: 5000, cacheTtlSec: 180 });
+      if (rvRes && rvRes.ok) {
+        rvData = await rvRes.json();
+      }
+    } catch (_) {}
+  }
 
   return jsonResponse({
     status: "ok",
@@ -3344,11 +3348,11 @@ async function handleAviation(url) {
 
     const ids = url.searchParams.get("ids") || "KJFK,KLAX,KORD,KATL,EGLL,LFPG,EDDF,EHAM,RJTT,OMDB,VHHH,WSSS,YSSY,SBGR,FACT";
 
-    const res = await fetch(`https://aviationweather.gov/api/data/metar?ids=${encodeURIComponent(ids)}&format=json`, {
+    const res = await fetch(`https://aviationweather.gov/api/data/metar?ids=${encodeURIComponent(ids)}&format=json&taf=true`, {
 
-      headers: { "User-Agent": "Mozilla/5.0" },
+      headers: { "User-Agent": "OmniScopeOSINT/3.0.1 (+https://omniscope-web.pages.dev)" },
 
-      cf: { cacheTtl: 300, cacheEverything: true }
+      cf: { cacheTtl: 180, cacheEverything: true }
 
     });
 
@@ -3523,13 +3527,15 @@ async function handleWeatherStations(url) {
 
         dewp_c: p.dewp !== null && p.dewp !== undefined ? p.dewp : null,
 
-        wind_speed_kt: p.wspd || 0,
+        wind_speed_kt: p.wspd !== null && p.wspd !== undefined ? p.wspd : null,
 
-        wind_dir: p.wdir || 0,
+        wind_dir: p.wdir !== null && p.wdir !== undefined ? p.wdir : null,
 
-        altim_hpa: p.altim || 1013,
+        altim_hpa: p.altim !== null && p.altim !== undefined ? p.altim : null,
 
-        flight_cat: p.fltcat || "VFR",
+        visib: p.visib !== null && p.visib !== undefined ? p.visib : null,
+
+        flight_cat: p.fltcat || null,
 
         raw_metar: p.rawOb || ""
 
@@ -6387,19 +6393,19 @@ const PRIMARY_US_STATIONS = [
 
             temperature_f: tempF,
 
-            humidity_pct: 58,
+            humidity_pct: (tempC != null && obs.dewp != null) ? Math.min(100, Math.max(1, Math.round(100 - 5 * (tempC - Number(obs.dewp))))) : null,
 
             wind_speed_mph: wspdMph,
 
             wind_gust_mph: obs.wgst ? Math.round(obs.wgst * 1.15078) : null,
 
-            pressure_hpa: altim,
+            pressure_hpa: obs.altim !== undefined ? obs.altim : null,
 
-            visibility_miles: obs.visib !== undefined ? obs.visib : 10.0,
+            visibility_miles: obs.visib !== undefined ? obs.visib : null,
 
             flight_cat: flcat,
 
-            raw_metar: obs.rawOb || `METAR ${s.id} AUTO ${tempC}C RMK NOMINAL`,
+            raw_metar: obs.rawOb || "",
 
             timestamp: new Date().toISOString()
 
@@ -6517,13 +6523,13 @@ const PRIMARY_US_STATIONS = [
 
           wind_gust_kmh: obs.wgst ? Math.round(obs.wgst * 1.852) : null,
 
-          pressure_hpa: altim,
+          pressure_hpa: obs.altim !== undefined ? obs.altim : null,
 
-          visibility_miles: obs.visib !== undefined ? obs.visib : 10.0,
+          visibility_miles: obs.visib !== undefined ? obs.visib : null,
 
           flight_cat: flcat,
 
-          raw_metar: obs.rawOb || `METAR ${stationId} AUTO ${tempC}C RMK NOMINAL`,
+          raw_metar: obs.rawOb || "",
 
           timestamp: obs.obsTime ? new Date(obs.obsTime * 1000).toISOString() : new Date().toISOString(),
 

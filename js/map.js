@@ -1271,8 +1271,21 @@ class OperationsMap {
             zIndex: 450,
             opacity: 0.85,
             className: 'traffic-tile-layer',
-            attribution: 'Google Maps Traffic'
+            attribution: 'Traffic Overlay: Google Maps'
         }).addTo(this.map);
+        let trafficTileErrors = 0;
+        let trafficDegradedWarned = false;
+        this.trafficLayer.on('tileload', () => { if (trafficTileErrors > 0) trafficTileErrors = Math.max(0, trafficTileErrors - 1); });
+        this.trafficLayer.on('tileerror', () => {
+            trafficTileErrors++;
+            if (trafficTileErrors >= 8 && !trafficDegradedWarned) {
+                trafficDegradedWarned = true;
+                console.warn('[Traffic] Google Traffic Tiles gedrosselt/nicht erreichbar — blende Google Traffic-Tiles aus, Stau-Watcher & Basemap bleiben stabil.');
+                if (this.map && this.map.hasLayer(this.trafficLayer)) {
+                    this.map.removeLayer(this.trafficLayer);
+                }
+            }
+        });
         this.weatherEnginesLayer = L.layerGroup().addTo(this.map);
         this.weatherEngineMarkers = new Map();
         this.transitEnginesLayer = L.layerGroup().addTo(this.map);
@@ -1458,27 +1471,44 @@ class OperationsMap {
             maxZoom: 19, attribution: 'OSM'
         });
 
-        // 10. Keyless Google Maps Providers (Traffic, Hybrid, Roads, Satellite)
-        this.baseLayers['google-traffic'] = L.tileLayer('https://mt{s}.google.com/vt/lyrs=y,traffic&x={x}&y={y}&z={z}', {
+        // 10. Keyless Google Maps Providers (Traffic, Hybrid, Roads, Satellite) with auto fallback to ESRI Hybrid
+        const bindGoogleBaseFallback = (layer, name) => {
+            let errs = 0;
+            layer.on('tileload', () => { if (errs > 0) errs = Math.max(0, errs - 1); });
+            layer.on('tileerror', () => {
+                errs++;
+                if (errs >= 6 && this.currentBaseLayer === layer && this.baseLayers['esri-hybrid']) {
+                    errs = 0;
+                    console.warn(`[BaseLayer] ${name} gedrosselt — automatischer Fallback auf ESRI Satellite Hybrid.`);
+                    this.map.removeLayer(this.currentBaseLayer);
+                    this.currentBaseLayer = this.baseLayers['esri-hybrid'];
+                    this.currentBaseLayer.addTo(this.map);
+                    const sel = document.getElementById('map-style-select');
+                    if (sel) sel.value = 'esri-hybrid';
+                }
+            });
+            return layer;
+        };
+        this.baseLayers['google-traffic'] = bindGoogleBaseFallback(L.tileLayer('https://mt{s}.google.com/vt/lyrs=y,traffic&x={x}&y={y}&z={z}', {
             subdomains: ['0', '1', '2', '3'],
             maxZoom: 20,
             attribution: 'Google Maps Traffic'
-        });
-        this.baseLayers['google-hybrid'] = L.tileLayer('https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
+        }), 'google-traffic');
+        this.baseLayers['google-hybrid'] = bindGoogleBaseFallback(L.tileLayer('https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
             subdomains: ['0', '1', '2', '3'],
             maxZoom: 20,
             attribution: 'Google Maps Hybrid'
-        });
-        this.baseLayers['google-roads'] = L.tileLayer('https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
+        }), 'google-hybrid');
+        this.baseLayers['google-roads'] = bindGoogleBaseFallback(L.tileLayer('https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
             subdomains: ['0', '1', '2', '3'],
             maxZoom: 20,
             attribution: 'Google Maps Roads'
-        });
-        this.baseLayers['google-sat'] = L.tileLayer('https://mt{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}', {
+        }), 'google-roads');
+        this.baseLayers['google-sat'] = bindGoogleBaseFallback(L.tileLayer('https://mt{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}', {
             subdomains: ['0', '1', '2', '3'],
             maxZoom: 20,
             attribution: 'Google Maps Satellite'
-        });
+        }), 'google-sat');
 
         // Set default base layer to ESRI Satellite Hybrid (always sharp, 100% reliable)
         this.currentBaseLayer = this.baseLayers['esri-hybrid'];
@@ -3559,12 +3589,38 @@ class OperationsMap {
         }
     }
 
+    _activateRegionalRadarFallback(reason = '') {
+        const prov = this.activeRadarProvider || 'rainviewer';
+        if (!['rainviewer', 'rainviewer_radar_grid'].includes(prov)) return;
+        const c = this.map ? this.map.getCenter() : { lat: 50, lng: 10 };
+        const inEurope = c.lat >= 34 && c.lat <= 72 && c.lng >= -25 && c.lng <= 45;
+        const fallbackProv = inEurope ? 'dwd' : 'noaa_mrms';
+        console.warn(`[Radar] RainViewer Fallback → ${fallbackProv} (${reason || 'unavailable'})`);
+        this.activeRadarProvider = fallbackProv;
+        const sel = document.getElementById('radar-provider-select');
+        if (sel && sel.querySelector(`option[value="${fallbackProv}"]`)) sel.value = fallbackProv;
+        if (typeof this.renderRadarFrame === 'function') this.renderRadarFrame(0);
+    }
+
     async initRadar() {
         try {
-            const res = await fetch('/api/weather/radar');
-            const data = await res.json();
-            const past = (data.radar && data.radar.past) || data.radar_past || [];
-            const nowcast = (data.radar && data.radar.nowcast) || data.radar_nowcast || [];
+            // IMPORTANT: Always fetch RainViewer directly from Client IP (never proxy via Cloudflare Worker,
+            // because RainViewer enforces 100 req/IP/min per end-user IP).
+            let data = null;
+            const now = Date.now();
+            if (window._rvClientCache && (now - window._rvClientCache.ts) < 90000) {
+                data = window._rvClientCache.data;
+            } else {
+                const directFetch = window._originalFetch || window.fetch;
+                const res = await directFetch('https://api.rainviewer.com/public/weather-maps.json');
+                if (!res.ok) throw new Error(`RainViewer HTTP ${res.status}`);
+                data = await res.json();
+                if (data && data.radar) {
+                    window._rvClientCache = { ts: now, data };
+                }
+            }
+            const past = (data && data.radar && data.radar.past) || [];
+            const nowcast = (data && data.radar && data.radar.nowcast) || [];
             if (past && past.length > 0) {
                 this.radarHost = data.host || "https://tilecache.rainviewer.com";
                 this.radarFrames = past;
@@ -3577,9 +3633,12 @@ class OperationsMap {
                     this.renderRadarFrame(this.radarIndex);
                     this.playRadarLoop();
                 }
+            } else {
+                this._activateRegionalRadarFallback('empty frames');
             }
         } catch (e) {
-            console.warn("RainViewer Radar error:", e);
+            console.warn("RainViewer Client-Direct Radar fallback:", e?.message || e);
+            this._activateRegionalRadarFallback(e?.message || 'fetch error');
         }
     }
 
@@ -3743,10 +3802,10 @@ class OperationsMap {
         if (prov === 'dwd' || prov === 'bright_sky' || prov === 'openmeteo_icon_d2' || prov === 'openmeteo_icon_eu' || prov === 'dwd_mosmix_hub' || prov === 'dwd_satellite') {
             const isSat = (mode === 'satellite_vis' || mode === 'satellite_ir' || prov === 'dwd_satellite');
             let dwdLayerName = 'dwd:Niederschlagsradar';
-            let attr = 'Deutscher Wetterdienst (DWD)';
+            let attr = 'Quelle: <a href="https://www.dwd.de" target="_blank" rel="noopener noreferrer">Deutscher Wetterdienst</a> (GeoNutzV / CC BY 4.0)';
             if (isSat) {
                 dwdLayerName = 'dwd:Satellite_meteosat_1km_euat_rgb_day_hrv_and_night_ir108_3h';
-                attr = 'EUMETSAT / DWD';
+                attr = 'Quelle: EUMETSAT / <a href="https://www.dwd.de" target="_blank" rel="noopener noreferrer">Deutscher Wetterdienst</a>';
                 hudStatus = mode === 'satellite_ir' ? '🛰️ EUMETSAT / DWD IR 10.8µm WOLKENTEMPERATUR' : '🛰️ EUMETSAT / DWD HIGH-RES SATELLITE';
             } else if (mode === 'storm_cells') {
                 dwdLayerName = prov === 'dwd_mosmix_hub' ? 'dwd:Autowarn_Analyse' : 'dwd:Gewitterzellen,dwd:Blitzdichte';
@@ -3947,7 +4006,7 @@ class OperationsMap {
                 tileUrl = `${this.radarHost}${satFrame.path}/256/{z}/{x}/{y}/0/0_0.png`;
                 maxNative = 7;
                 hudStatus = '🛰️ INFRAROT SATELLITEN-WOLKEN (RAINVIEWER IR)';
-                layerAttribution = 'RainViewer IR Satellite';
+                layerAttribution = 'Radar/IR: <a href="https://www.rainviewer.com" target="_blank" rel="noopener noreferrer">RainViewer.com</a>';
             } else {
                 tileUrl = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_CorrectedReflectance_Bands721/default/default/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg';
                 maxNative = 9;
@@ -3995,7 +4054,7 @@ class OperationsMap {
             };
 
             hudStatus = NATIONAL_TITLES[prov] || `📡 ${prov.toUpperCase()} DOPPLER RADAR`;
-            layerAttribution = 'RainViewer.com';
+            layerAttribution = 'Radar: <a href="https://www.rainviewer.com" target="_blank" rel="noopener noreferrer">RainViewer.com</a>';
         }
 
         this.updateDynamicRadarLegend(prov, mode, hudStatus);
@@ -4008,6 +4067,17 @@ class OperationsMap {
             className: `radar-tile-layer radar-mode-${mode}`,
             attribution: layerAttribution
         });
+
+        if (['rainviewer', 'rainviewer_radar_grid'].includes(prov)) {
+            let rvErrs = 0;
+            nextLayer.on('tileerror', () => {
+                rvErrs++;
+                if (rvErrs >= 6) {
+                    rvErrs = -999;
+                    this._activateRegionalRadarFallback('tileerror >= 6');
+                }
+            });
+        }
 
         nextLayer.addTo(this.map);
 
@@ -9328,8 +9398,8 @@ window.fetchLiveWeatherEngineTelemetry = async function(providerId, lat, lon) {
                     el.innerHTML = `
                         <div style="color:#38bdf8;font-weight:bold;margin-bottom:3px;font-size:10px;">✈️ FLUGMETEOROLOGIE // METAR & TAF:</div>
                         <div style="color:#f8fafc;line-height:1.4;font-size:10px;">
-                            <strong>METAR:</strong> <code style="color:#a5f3fc;font-size:9px;">${data.raw_metar || 'EDDF 201450Z 24012KT 9999 FEW035 Q1018'}</code><br/>
-                            <strong>Flugbedingungen:</strong> <span style="color:#22c55e;font-weight:bold;">${data.flight_category || 'VFR'}</span> | <strong>QNH:</strong> ${data.qnh_altimeter_hpa || 1018} hPa | <strong>Sicht:</strong> ${data.visibility_km || 10} km
+                            <strong>METAR:</strong> <code style="color:#a5f3fc;font-size:9px;">${data.raw_metar || 'Keine Roh-Telemetrie gemeldet'}</code><br/>
+                            <strong>Flugbedingungen:</strong> <span style="color:#22c55e;font-weight:bold;">${data.flight_category || '--'}</span> | <strong>QNH:</strong> ${data.qnh_altimeter_hpa != null ? data.qnh_altimeter_hpa + ' hPa' : '--'} | <strong>Sicht:</strong> ${data.visibility_km != null ? data.visibility_km + ' km' : '--'}
                         </div>
                     `;
                     return;
@@ -9845,15 +9915,31 @@ OperationsMap.prototype.fetchMetarStations = async function() {
                 direction: 'top',
                 offset: [0, -8]
             });
+            const safeName = (st.name || '').replace(/['"\\]/g, '');
+            const safeRaw = (st.rawOb || '').replace(/['"\\]/g, '');
+            const safeMetarArg = JSON.stringify({
+                icaoId: st.icaoId,
+                name: safeName,
+                lat: st.lat,
+                lon: st.lon,
+                temp: st.temp ?? null,
+                dewp: st.dewp ?? null,
+                wdir: st.wdir ?? null,
+                wspd: st.wspd ?? null,
+                altim: st.altim ?? null,
+                visib: st.visib ?? null,
+                fltCat: cat,
+                rawOb: safeRaw
+            }).replace(/"/g, '&quot;');
             marker.bindPopup(`
                 <div style="font-family:var(--font-mono);font-size:11px;min-width:240px;color:#f8fafc;background:#0f172a;padding:8px;border-radius:4px;border:1px solid ${catColor};">
-                    <div style="font-weight:bold;color:${catColor};margin-bottom:4px;">✈️ ${st.icaoId} - ${st.name}</div>
-                    <div style="font-size:10px;margin-bottom:6px;color:#94a3b8;">CAT: <strong style="color:${catColor}">${cat}</strong> | TEMP: ${st.temp}°C | WIND: ${st.wspd} KT</div>
+                    <div style="font-weight:bold;color:${catColor};margin-bottom:4px;">✈️ ${st.icaoId} - ${safeName}</div>
+                    <div style="font-size:10px;margin-bottom:6px;color:#94a3b8;">CAT: <strong style="color:${catColor}">${cat}</strong> | TEMP: ${st.temp != null ? st.temp + '°C' : '--'} | WIND: ${st.wspd != null ? st.wspd + ' KT' : '--'}</div>
                     <div style="display:flex;gap:4px;">
-                        <button onclick="if(window.MainPlayer && window.MainPlayer.showMetarDeepDive) window.MainPlayer.showMetarDeepDive({icaoId:'${st.icaoId}', name:'${(st.name || '').replace(/'/g, '')}', lat:${st.lat}, lon:${st.lon}, temp:${st.temp}, wspd:${st.wspd}, fltCat:'${cat}', rawOb:'${(st.rawOb || '').replace(/'/g, '')}'});" class="ops-btn" style="flex:1;padding:4px 6px;font-size:10px;background:rgba(56,189,248,0.2);border-color:#38bdf8;color:#38bdf8;cursor:pointer;">
+                        <button onclick="if(window.MainPlayer && window.MainPlayer.showMetarDeepDive) window.MainPlayer.showMetarDeepDive(${safeMetarArg});" class="ops-btn" style="flex:1;padding:4px 6px;font-size:10px;background:rgba(56,189,248,0.2);border-color:#38bdf8;color:#38bdf8;cursor:pointer;">
                             📺 DOSSIER
                         </button>
-                        <button onclick="window.lockRadarStationTarget('${st.icaoId}', ${st.lat}, ${st.lon}, '${(st.name || st.icaoId || '').replace(/'/g, '')}', 'Aviation Weather METAR / TDWR', ${st.elev || 150})" class="ops-btn" style="flex:1;padding:4px 6px;font-size:10px;background:rgba(0,240,255,0.22);border-color:#00f0ff;color:#00f0ff;cursor:pointer;font-weight:bold;">
+                        <button onclick="window.lockRadarStationTarget('${st.icaoId}', ${st.lat}, ${st.lon}, '${safeName || st.icaoId || ''}', 'Aviation Weather METAR / TDWR', ${st.elev || 150})" class="ops-btn" style="flex:1;padding:4px 6px;font-size:10px;background:rgba(0,240,255,0.22);border-color:#00f0ff;color:#00f0ff;cursor:pointer;font-weight:bold;">
                             🎯 RADAR DISH
                         </button>
                     </div>
@@ -10170,9 +10256,9 @@ OperationsMap.prototype.scanSectorWeatherStations = async function(bounds) {
                             📡 ${s.id} // ${s.name}
                         </div>
                         <div><strong>TEMPERATUR:</strong> <span style="color:#facc15;">${s.temp_c != null ? s.temp_c + '°C' : '--'} (Taupunkt: ${s.dewp_c != null ? s.dewp_c + '°C' : '--'})</span></div>
-                        <div><strong>WIND:</strong> <span style="color:#38bdf8;">${s.wind_dir || 0}° @ ${s.wind_speed_kt || 0} KT</span></div>
-                        <div><strong>LUFTDRUCK:</strong> <span style="color:#a855f7;">${s.altim_hpa || 1013} hPa</span></div>
-                        <div><strong>FLIGHT CAT:</strong> <span style="color:${flightColor};font-weight:bold;">${s.flight_cat || 'VFR'}</span></div>
+                        <div><strong>WIND:</strong> <span style="color:#38bdf8;">${s.wind_dir != null ? s.wind_dir + '°' : '--'} @ ${s.wind_speed_kt != null ? s.wind_speed_kt + ' KT' : '--'}</span></div>
+                        <div><strong>LUFTDRUCK:</strong> <span style="color:#a855f7;">${s.altim_hpa != null ? s.altim_hpa + ' hPa' : '--'}</span></div>
+                        <div><strong>FLIGHT CAT:</strong> <span style="color:${flightColor};font-weight:bold;">${s.flight_cat || '--'}</span></div>
                         ${s.raw_metar ? `<div style="margin-top:5px;font-size:9px;background:#0b1528;padding:4px;border-left:2px solid #10b981;word-break:break-all;color:#94a3b8;">${s.raw_metar}</div>` : ''}
                         <button class="ops-btn" style="width:100%;margin-top:6px;padding:4px;font-size:10px;background:#10b981;color:#022c22;border:none;font-weight:bold;cursor:pointer;" onclick="if(window.MainPlayer && window.MainPlayer.showSectorWeatherStationsDeepDive) window.MainPlayer.showSectorWeatherStationsDeepDive(window.MapController.lastSectorStationData);">
                             📊 IN MON-02 ANALYSIEREN

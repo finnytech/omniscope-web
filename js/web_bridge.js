@@ -2721,9 +2721,15 @@ const PRIMARY_US_STATIONS = [
 
                             temp_c: p.temp !== null && p.temp !== undefined ? p.temp : null,
 
-                            wind_speed_kt: p.wspd || 0,
+                            dewp_c: p.dewp !== null && p.dewp !== undefined ? p.dewp : null,
 
-                            altim_hpa: p.altim || 1013,
+                            wind_speed_kt: p.wspd !== null && p.wspd !== undefined ? p.wspd : null,
+
+                            wind_dir: p.wdir !== null && p.wdir !== undefined ? p.wdir : null,
+
+                            altim_hpa: p.altim !== null && p.altim !== undefined ? p.altim : null,
+
+                            visib: p.visib !== null && p.visib !== undefined ? p.visib : null,
 
                             raw: p.rawOb || ''
 
@@ -3109,9 +3115,7 @@ const PRIMARY_US_STATIONS = [
 
                 { source: "ORBIT", icon: "🛰️", severity: "info", text: "ISS Tracking: Space Station crossing orbital daylight terminator at 27,600 km/h" },
 
-                { source: "CYBER", icon: "🛡️", severity: "warning", text: "Tor Onionoo: Guard node consensus refresh across 7,800 active relays" },
-
-                { source: "METAR", icon: "✈️", severity: "info", text: "AWC Aviation: Frankfurt EDDF reporting QNH 1018 hPa, Cavok, wind 240/12kt" },
+                { source: "CYBER", icon: "🛡️", severity: "warning", text: "Tor Onionoo: Guard node consensus refresh across live directory relays" },
 
                 { source: "WILDFIRE", icon: "🔥", severity: "warning", text: "NASA FIRMS: Thermal anomaly cluster registered in Mediterranean basin" }
 

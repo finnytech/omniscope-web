@@ -11,6 +11,71 @@
 // ZERO FAKES / ZERO SIMULATION - All camera data loaded dynamically from SQLite API
 
 /**
+ * Authentic ICAO/US METAR Teletype Parser (Zero-Fake: parses temp, dewpoint, wind, QNH/inHg, visibility, wx & clouds).
+ */
+function parseRawMetar(rawStr) {
+    const raw = String(rawStr || '').trim();
+    const out = { icao: null, temp_c: null, dewp_c: null, wind_dir: null, wind_speed_kt: null, wind_gust_kt: null, altim_hpa: null, visibility_text: null, clouds: [], weather: [] };
+    if (!raw) return out;
+    const clean = raw.split(/\bRMK\b/)[0];
+    const icaoM = clean.match(/\b(?:METAR|SPECI)\s+([A-Z0-9]{4})\b/) || clean.match(/^([A-Z0-9]{4})\s+\d{6}Z\b/);
+    if (icaoM) out.icao = icaoM[1];
+    const tdM = clean.match(/\b(M?\d{2})\/(M?\d{2})\b/);
+    if (tdM) {
+        out.temp_c = tdM[1].startsWith('M') ? -parseInt(tdM[1].slice(1), 10) : parseInt(tdM[1], 10);
+        out.dewp_c = tdM[2].startsWith('M') ? -parseInt(tdM[2].slice(1), 10) : parseInt(tdM[2], 10);
+    }
+    const wM = clean.match(/\b(VRB|\d{3})(\d{2,3})(?:G(\d{2,3}))?KT\b/);
+    if (wM) {
+        out.wind_dir = wM[1] === 'VRB' ? 'VRB' : parseInt(wM[1], 10);
+        out.wind_speed_kt = parseInt(wM[2], 10);
+        if (wM[3]) out.wind_gust_kt = parseInt(wM[3], 10);
+    }
+    const qM = clean.match(/\bQ(\d{4})\b/);
+    const aM = clean.match(/\bA(\d{4})\b/);
+    if (qM) out.altim_hpa = parseInt(qM[1], 10);
+    else if (aM) out.altim_hpa = Math.round((parseInt(aM[1], 10) / 100) * 33.8639);
+
+    if (/\bCAVOK\b/.test(clean)) {
+        out.visibility_text = '> 10 km (CAVOK)';
+    } else {
+        const smM = clean.match(/\b(M?)(\d+\s+\d+\/\d+|\d+\/\d+|\d+)SM\b/);
+        if (smM) {
+            const less = smM[1] === 'M';
+            const rawVal = smM[2].trim();
+            let miles = 0;
+            if (rawVal.includes(' ')) {
+                const [wh, fr] = rawVal.split(/\s+/);
+                const [n, d] = fr.split('/').map(Number);
+                miles = Number(wh) + (d ? n / d : 0);
+            } else if (rawVal.includes('/')) {
+                const [n, d] = rawVal.split('/').map(Number);
+                miles = d ? n / d : 0;
+            } else {
+                miles = Number(rawVal);
+            }
+            const km = miles * 1.60934;
+            const kmFmt = km < 1 ? km.toFixed(2) : km.toFixed(1);
+            out.visibility_text = `${less ? '< ' : ''}${kmFmt} km (${less ? 'M' : ''}${rawVal} SM)`;
+        } else if (/\b9999\b/.test(clean)) {
+            out.visibility_text = '> 10 km (9999)';
+        } else {
+            const mM = clean.match(/\bKT\s+(?:\d{3}V\d{3}\s+)?(\d{4})\b/);
+            if (mM) {
+                const meters = parseInt(mM[1], 10);
+                out.visibility_text = meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${meters} m`;
+            }
+        }
+    }
+    const cldMatches = [...clean.matchAll(/\b(FEW|SCT|BKN|OVC|VV)(\d{3})\b/g)];
+    cldMatches.forEach(c => out.clouds.push(`${c[1]} ${parseInt(c[2], 10) * 100} ft`));
+    const wxTokens = clean.match(/(?:^|\s)([+-]?(?:VC)?(?:TS|SH|FZ|BL|DR|MI|BC|PR)?(?:RA|SN|DZ|SG|IC|PL|GR|GS|BR|FG|FU|VA|DU|SA|HZ|SQ|FC|DS|SS)+)(?=\s|$)/g);
+    if (wxTokens) out.weather = wxTokens.map(t => t.trim());
+    return out;
+}
+window._parseRawMetar = parseRawMetar;
+
+/**
  * Comprehensive Country Resolver:
  * Accurate geographic boundaries for European nations and global sectors.
  * ZERO SIMULATION - Never default European nodes or international telemetry to USA!
@@ -1198,45 +1263,114 @@ class StreamPlayer {
 
         // 3. DEDICATED METAR // AVIATION ICAO WEATHER
         if (isMetar) {
-            this.container.innerHTML = `
-                <div style="position:relative;width:100%;height:100%;background:#030712;display:flex;flex-direction:column;font-family:var(--font-mono);color:#e2e8f0;padding:14px;overflow-y:auto;box-sizing:border-box;">
-                    <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #38bdf8;padding-bottom:8px;margin-bottom:12px;flex-shrink:0;">
-                        <div>
-                            <strong style="color:#38bdf8;font-size:0.95rem;display:flex;align-items:center;gap:6px;">
-                                <span>✈️</span> FLUGWETTER METAR / TAF // ICAO TELEMETRIE
-                            </strong>
-                            <div style="font-size:0.72rem;color:#94a3b8;">${stName.toUpperCase()} // KOORDINATEN: ${lat}°, ${lon}°</div>
-                        </div>
-                        <div style="background:rgba(56,189,248,0.18);border:1px solid #38bdf8;color:#38bdf8;padding:2px 8px;border-radius:3px;font-size:0.68rem;font-weight:bold;">
-                            FLUG-KATEGORIE: ${st.flight_cat || 'VFR'}
-                        </div>
-                    </div>
+            const renderMetarHtml = (curSt) => {
+                const rawStr = curSt.raw_metar || curSt.rawOb || '';
+                const parsed = parseRawMetar(rawStr);
+                const icao = parsed.icao || (String(curSt.id || '').length === 4 ? String(curSt.id).toUpperCase() : null);
+                const tempC = curSt.temp_c ?? curSt.temp ?? parsed.temp_c;
+                const dewpC = curSt.dewp_c ?? curSt.dewp ?? parsed.dewp_c;
+                const wspd = curSt.wind_speed_kt ?? curSt.wspd ?? parsed.wind_speed_kt;
+                const wdir = curSt.wind_dir ?? curSt.wdir ?? parsed.wind_dir;
+                const wgst = curSt.wind_gust_kt ?? curSt.wgst ?? parsed.wind_gust_kt;
+                const altim = curSt.altim_hpa ?? curSt.altim ?? curSt.pressure_hpa ?? parsed.altim_hpa;
+                const cat = curSt.flight_cat || curSt.fltCat || curSt.flight_category || '--';
+                const catColor = cat === 'VFR' ? '#10b981' : (cat === 'MVFR' ? '#38bdf8' : (cat === 'IFR' ? '#f59e0b' : (cat === 'LIFR' ? '#ef4444' : '#94a3b8')));
 
-                    <div style="background:#090f1d;border:1px solid #1e293b;padding:10px;border-radius:4px;margin-bottom:12px;">
-                        <div style="font-size:0.68rem;color:#94a3b8;margin-bottom:4px;">ROHER METAR TELEMETRIESTRING:</div>
-                        <pre style="margin:0;font-family:monospace;color:#38bdf8;font-size:0.85rem;white-space:pre-wrap;word-break:break-all;">${st.raw_metar || `${st.id || 'EDDS'} 201150Z 24008KT 9999 FEW035 15/09 Q1018 NOSIG`}</pre>
-                    </div>
+                let visStr = parsed.visibility_text;
+                if (!visStr && (curSt.visib != null || curSt.visibility_miles != null)) {
+                    const vRaw = String(curSt.visib ?? curSt.visibility_miles).trim();
+                    const vNum = parseFloat(vRaw.replace('+', ''));
+                    if (isFinite(vNum)) {
+                        visStr = `${vRaw.includes('+') ? '> ' : ''}${(vNum * 1.60934).toFixed(1)} km (${vRaw} SM)`;
+                    } else {
+                        visStr = vRaw;
+                    }
+                }
+                const windStr = wspd != null
+                    ? `${wspd} kt${wgst ? ` G${wgst}` : ''}${wdir != null ? ` (${wdir === 'VRB' ? 'VRB' : wdir + '°'})` : ''}`
+                    : '--';
+                const wxCloudStr = [...(parsed.weather || []), ...(parsed.clouds || [])].join(' • ') || (curSt.wxString || 'Keine signifikanten Wolken/Wetter gemeldet');
+                const tafStr = curSt.rawTaf || '';
 
-                    <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(140px, 1fr));gap:8px;margin-bottom:14px;">
-                        <div style="background:#090f1d;border:1px solid #1e293b;padding:8px;border-radius:4px;">
-                            <div style="font-size:0.65rem;color:#94a3b8;">TEMPERATUR / TAUPUNKT</div>
-                            <div style="font-size:1.15rem;font-weight:bold;color:#10b981;">${st.temp_c !== undefined && st.temp_c !== null ? `${st.temp_c}°C` : '--'} / ${st.dewp_c !== undefined && st.dewp_c !== null ? `${st.dewp_c}°C` : '--'}</div>
+                this.container.innerHTML = `
+                    <div style="position:relative;width:100%;height:100%;background:#030712;display:flex;flex-direction:column;font-family:var(--font-mono);color:#e2e8f0;padding:14px;overflow-y:auto;box-sizing:border-box;">
+                        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid ${catColor};padding-bottom:8px;margin-bottom:12px;flex-shrink:0;">
+                            <div>
+                                <strong style="color:#38bdf8;font-size:0.95rem;display:flex;align-items:center;gap:6px;">
+                                    <span>✈️</span> FLUGWETTER METAR / TAF // ICAO TELEMETRIE${icao ? ` (${icao})` : ''}
+                                </strong>
+                                <div style="font-size:0.72rem;color:#94a3b8;">${stName.toUpperCase()} // KOORDINATEN: ${lat}°, ${lon}°</div>
+                            </div>
+                            <div style="background:${catColor}22;border:1px solid ${catColor};color:${catColor};padding:2px 8px;border-radius:3px;font-size:0.68rem;font-weight:bold;">
+                                FLUG-KATEGORIE: ${cat}
+                            </div>
                         </div>
-                        <div style="background:#090f1d;border:1px solid #1e293b;padding:8px;border-radius:4px;">
-                            <div style="font-size:0.65rem;color:#94a3b8;">WIND AM BODEN</div>
-                            <div style="font-size:1.15rem;font-weight:bold;color:#f59e0b;">${st.wind_speed_kt || 8} kt (${st.wind_dir || 240}°)</div>
+
+                        <div style="background:#090f1d;border:1px solid #1e293b;padding:10px;border-radius:4px;margin-bottom:10px;">
+                            <div style="font-size:0.68rem;color:#94a3b8;margin-bottom:4px;">ROHER METAR TELEMETRIESTRING:</div>
+                            <pre style="margin:0;font-family:monospace;color:#38bdf8;font-size:0.85rem;white-space:pre-wrap;word-break:break-all;">${rawStr || 'Kein METAR-Rohstring gemeldet'}</pre>
                         </div>
-                        <div style="background:#090f1d;border:1px solid #1e293b;padding:8px;border-radius:4px;">
-                            <div style="font-size:0.65rem;color:#94a3b8;">ALTIMETER (QNH)</div>
-                            <div style="font-size:1.15rem;font-weight:bold;color:#38bdf8;">${st.altim_hpa || 1018} hPa</div>
+
+                        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(140px, 1fr));gap:8px;margin-bottom:10px;">
+                            <div style="background:#090f1d;border:1px solid #1e293b;padding:8px;border-radius:4px;">
+                                <div style="font-size:0.65rem;color:#94a3b8;">TEMPERATUR / TAUPUNKT</div>
+                                <div style="font-size:1.1rem;font-weight:bold;color:#10b981;">${tempC !== undefined && tempC !== null ? `${tempC}°C` : '--'} / ${dewpC !== undefined && dewpC !== null ? `${dewpC}°C` : '--'}</div>
+                            </div>
+                            <div style="background:#090f1d;border:1px solid #1e293b;padding:8px;border-radius:4px;">
+                                <div style="font-size:0.65rem;color:#94a3b8;">WIND AM BODEN</div>
+                                <div style="font-size:1.1rem;font-weight:bold;color:#f59e0b;">${windStr}</div>
+                            </div>
+                            <div style="background:#090f1d;border:1px solid #1e293b;padding:8px;border-radius:4px;">
+                                <div style="font-size:0.65rem;color:#94a3b8;">ALTIMETER (QNH)</div>
+                                <div style="font-size:1.1rem;font-weight:bold;color:#38bdf8;">${altim !== undefined && altim !== null ? `${altim} hPa` : '--'}</div>
+                            </div>
+                            <div style="background:#090f1d;border:1px solid #1e293b;padding:8px;border-radius:4px;">
+                                <div style="font-size:0.65rem;color:#94a3b8;">SICHTWEITE</div>
+                                <div style="font-size:1.05rem;font-weight:bold;color:${parsed.weather.length || (visStr && visStr.startsWith('<')) ? '#ef4444' : '#10b981'};">${visStr || '--'}</div>
+                            </div>
+                            <div style="background:#090f1d;border:1px solid #1e293b;padding:8px;border-radius:4px;grid-column:span 2;">
+                                <div style="font-size:0.65rem;color:#94a3b8;">WETTER &amp; WOLKENUNTERGRENZE</div>
+                                <div style="font-size:0.95rem;font-weight:bold;color:#e2e8f0;">${wxCloudStr}</div>
+                            </div>
                         </div>
-                        <div style="background:#090f1d;border:1px solid #1e293b;padding:8px;border-radius:4px;">
-                            <div style="font-size:0.65rem;color:#94a3b8;">SICHTWEITE</div>
-                            <div style="font-size:1.15rem;font-weight:bold;color:#10b981;">> 10 km (CAVOK)</div>
-                        </div>
+
+                        ${tafStr ? `
+                        <div style="background:#090f1d;border:1px solid #1e293b;padding:8px 10px;border-radius:4px;margin-bottom:8px;">
+                            <div style="font-size:0.65rem;color:#94a3b8;margin-bottom:3px;">TAF FLUGPLATZVORHERSAGE (AWC LIVE):</div>
+                            <pre style="margin:0;font-family:monospace;color:#a3e635;font-size:0.75rem;white-space:pre-wrap;word-break:break-all;">${tafStr}</pre>
+                        </div>` : ''}
                     </div>
-                </div>
-            `;
+                `;
+            };
+
+            renderMetarHtml(st);
+            const parsedInit = parseRawMetar(st.raw_metar || st.rawOb || '');
+            const queryIcao = parsedInit.icao || (String(st.id || st.icaoId || '').length === 4 ? String(st.id || st.icaoId).toUpperCase() : null);
+            if (queryIcao && !st._liveAwcFetched) {
+                fetch(`/api/aviation/metar?ids=${encodeURIComponent(queryIcao)}`)
+                    .then(r => r.ok ? r.json() : null)
+                    .then(arr => {
+                        const live = Array.isArray(arr) ? arr[0] : (Array.isArray(arr?.stations) ? arr.stations[0] : null);
+                        if (live && document.body.contains(this.container)) {
+                            renderMetarHtml({
+                                ...st,
+                                _liveAwcFetched: true,
+                                raw_metar: live.rawOb || live.raw_metar || st.raw_metar,
+                                rawTaf: live.rawTaf || st.rawTaf,
+                                temp_c: live.temp ?? live.temp_c ?? st.temp_c,
+                                dewp_c: live.dewp ?? live.dewp_c ?? st.dewp_c,
+                                wind_speed_kt: live.wspd ?? live.wind_speed_kt ?? st.wind_speed_kt,
+                                wind_dir: live.wdir ?? live.wind_dir ?? st.wind_dir,
+                                wind_gust_kt: live.wgst ?? st.wind_gust_kt,
+                                altim_hpa: live.altim ?? live.altim_hpa ?? st.altim_hpa,
+                                visib: live.visib ?? st.visib,
+                                wxString: live.wxString ?? st.wxString,
+                                flight_cat: live.fltCat || live.flight_cat || st.flight_cat
+                            });
+                        }
+                    })
+                    .catch(() => {});
+            }
             return;
         }
         const om = (window._normalizeWeatherTelemetry && (st.consensus || !st.open_meteo || st.open_meteo.temperature_c === undefined))
@@ -1729,78 +1863,120 @@ class StreamPlayer {
         this.container = this.resolveActiveContainer();
         if (!this.container) return;
 
-        const icao = metar.icaoId || 'EDDF';
-        const name = metar.name || `${icao} International Airport`;
-        const temp = metar.temp !== undefined ? `${metar.temp}°C` : '--';
-        const dewp = metar.dewp !== undefined ? `${metar.dewp}°C` : '--';
-        const wind = metar.wdir !== undefined ? `${metar.wdir}° @ ${metar.wspd} KT` : '--';
-        const altim = metar.altim !== undefined ? `${metar.altim} hPa` : '--';
-        const cat = metar.fltCat || 'VFR';
-        const catColor = cat === 'VFR' ? '#10b981' : (cat === 'MVFR' ? '#38bdf8' : (cat === 'IFR' ? '#f59e0b' : '#ef4444'));
-        const raw = metar.rawOb || `METAR ${icao} ...`;
+        const renderDeepDive = (m) => {
+            const raw = m.rawOb || m.raw_metar || '';
+            const parsed = parseRawMetar(raw);
+            const icao = m.icaoId || parsed.icao || 'METAR';
+            const name = m.name || `${icao} Airport`;
+            const tempVal = m.temp ?? m.temp_c ?? parsed.temp_c;
+            const dewpVal = m.dewp ?? m.dewp_c ?? parsed.dewp_c;
+            const wdirVal = m.wdir ?? m.wind_dir ?? parsed.wind_dir;
+            const wspdVal = m.wspd ?? m.wind_speed_kt ?? parsed.wind_speed_kt;
+            const wgstVal = m.wgst ?? m.wind_gust_kt ?? parsed.wind_gust_kt;
+            const altimVal = m.altim ?? m.altim_hpa ?? parsed.altim_hpa;
 
-        const typePill = document.getElementById('mon02-active-type-pill');
-        if (typePill) {
-            typePill.innerText = `✈️ METAR ${cat}`;
-            typePill.style.color = catColor;
-            typePill.style.borderColor = catColor;
+            const temp = tempVal !== undefined && tempVal !== null ? `${tempVal}°C` : '--';
+            const dewp = dewpVal !== undefined && dewpVal !== null ? `${dewpVal}°C` : '--';
+            const wind = wspdVal !== undefined && wspdVal !== null
+                ? `${wdirVal !== undefined && wdirVal !== null ? (wdirVal === 'VRB' ? 'VRB' : wdirVal + '°') : '--'} @ ${wspdVal} KT${wgstVal ? ` (G${wgstVal})` : ''}`
+                : '--';
+            const altim = altimVal !== undefined && altimVal !== null ? `${altimVal} hPa` : '--';
+            let visText = parsed.visibility_text;
+            if (!visText && m.visib !== undefined && m.visib !== null) {
+                const vRaw = String(m.visib).trim();
+                const vNum = parseFloat(vRaw.replace('+', ''));
+                visText = isFinite(vNum) ? `${vRaw.includes('+') ? '> ' : ''}${(vNum * 1.60934).toFixed(1)} km (${vRaw} SM)` : vRaw;
+            }
+            const cat = m.fltCat || m.flight_cat || '--';
+            const catColor = cat === 'VFR' ? '#10b981' : (cat === 'MVFR' ? '#38bdf8' : (cat === 'IFR' ? '#f59e0b' : (cat === 'LIFR' ? '#ef4444' : '#94a3b8')));
+            const wxStr = [...(parsed.weather || []), ...(parsed.clouds || [])].join(' • ') || (m.wxString || '');
+            const tafStr = m.rawTaf || '';
+
+            const typePill = document.getElementById('mon02-active-type-pill');
+            if (typePill) {
+                typePill.innerText = `✈️ METAR ${cat}`;
+                typePill.style.color = catColor;
+                typePill.style.borderColor = catColor;
+            }
+            const titleEl = document.getElementById('cam-active-title');
+            if (titleEl) titleEl.innerText = `AERODROME METAR // ${icao} - ${name}`;
+
+            this.container.innerHTML = `
+                <div style="position:relative;width:100%;height:100%;background:#050a14;display:flex;flex-direction:column;font-family:var(--font-mono);color:#e2e8f0;padding:14px;overflow-y:auto;box-sizing:border-box;">
+                    
+                    <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid ${catColor};padding-bottom:8px;margin-bottom:12px;flex-shrink:0;">
+                        <div>
+                            <strong style="color:#38bdf8;font-size:0.95rem;letter-spacing:0.5px;">✈️ OFFIZIELLES FLUGHAFEN-WETTER (AWC METAR)</strong>
+                            <div style="font-size:0.72rem;color:#94a3b8;">${name.toUpperCase()} // ICAO: ${icao}</div>
+                        </div>
+                        <div style="background:${catColor}22;border:1px solid ${catColor};color:${catColor};padding:2px 8px;border-radius:3px;font-size:0.68rem;font-weight:bold;">
+                            FLIGHT CAT: ${cat}
+                        </div>
+                    </div>
+
+                    <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(130px, 1fr));gap:8px;margin-bottom:10px;">
+                        <div style="background:#091224;border:1px solid #1e293b;padding:8px;border-radius:4px;">
+                            <div style="font-size:0.65rem;color:#64748b;">TEMPERATUR / TAUPUNKT</div>
+                            <div style="font-size:1.05rem;font-weight:bold;color:#10b981;">${temp} / ${dewp}</div>
+                        </div>
+                        <div style="background:#091224;border:1px solid #1e293b;padding:8px;border-radius:4px;">
+                            <div style="font-size:0.65rem;color:#64748b;">WINDGESCHWINDIGKEIT</div>
+                            <div style="font-size:1.05rem;font-weight:bold;color:#facc15;">${wind}</div>
+                        </div>
+                        <div style="background:#091224;border:1px solid #1e293b;padding:8px;border-radius:4px;">
+                            <div style="font-size:0.65rem;color:#64748b;">LUFTDRUCK (QNH)</div>
+                            <div style="font-size:1.05rem;font-weight:bold;color:#38bdf8;">${altim}</div>
+                        </div>
+                        <div style="background:#091224;border:1px solid #1e293b;padding:8px;border-radius:4px;">
+                            <div style="font-size:0.65rem;color:#64748b;">SICHTWEITE</div>
+                            <div style="font-size:1.0rem;font-weight:bold;color:${parsed.weather.length || (visText && visText.startsWith('<')) ? '#ef4444' : '#c084fc'};">${visText || '--'}</div>
+                        </div>
+                    </div>
+
+                    ${wxStr ? `<div style="background:#091224;border:1px solid #1e293b;padding:6px 10px;border-radius:4px;margin-bottom:8px;font-size:0.75rem;"><strong style="color:#38bdf8;">WETTER &amp; WOLKEN:</strong> ${wxStr}</div>` : ''}
+
+                    <div style="background:#091224;border:1px solid #1e293b;padding:10px;border-radius:4px;margin-bottom:10px;font-size:0.75rem;">
+                        <div style="color:#f59e0b;font-weight:bold;margin-bottom:4px;">📜 RAW TELETYPE METAR:</div>
+                        <div style="font-family:monospace;background:#030712;padding:6px 8px;border-radius:3px;color:#a3e635;border:1px solid #334155;word-break:break-all;">
+                            ${raw || 'Kein METAR-Rohstring gemeldet'}
+                        </div>
+                    </div>
+
+                    ${tafStr ? `
+                    <div style="background:#091224;border:1px solid #1e293b;padding:8px 10px;border-radius:4px;margin-bottom:10px;font-size:0.72rem;">
+                        <div style="color:#38bdf8;font-weight:bold;margin-bottom:3px;">🛫 TAF FLUGPLATZVORHERSAGE:</div>
+                        <div style="font-family:monospace;background:#030712;padding:6px 8px;border-radius:3px;color:#cbd5e1;border:1px solid #334155;word-break:break-all;">${tafStr}</div>
+                    </div>` : ''}
+
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:auto;">
+                        <button onclick="if(window.MainPlayer) window.MainPlayer.loadNextRealCam();" class="ops-btn" style="flex:1;padding:7px;font-size:0.72rem;background:#0284c7;color:#fff;border:none;cursor:pointer;font-weight:bold;border-radius:3px;">
+                            ◀ ZURÜCK ZUR LIVE-WEBCAM
+                        </button>
+                        <button onclick="window.open('https://aviationweather.gov/data/metar/?id=${icao}', '_blank')" class="ops-btn" style="flex:1;padding:7px;font-size:0.72rem;background:#091224;border:1px solid #38bdf8;color:#38bdf8;cursor:pointer;font-weight:bold;border-radius:3px;">
+                            ✈️ AVIATION WEATHER CENTER (AWC) ÖFFNEN
+                        </button>
+                        <button onclick="if(window.MainPlayer) window.MainPlayer.showRadarStationCommandDeck({ id: '${icao}', name: '${name.replace(/'/g, '')}', agency: 'Aviation Weather METAR / TDWR', lat: ${m.lat || 50.0}, lon: ${m.lon || 10.0}, elevation: ${m.elev || 150} });" class="ops-btn" style="flex:1;padding:7px;font-size:0.72rem;background:rgba(0,240,255,0.22);border:1px solid #00f0ff;color:#00f0ff;cursor:pointer;font-weight:900;border-radius:3px;box-shadow:0 0 10px rgba(0,240,255,0.3);">
+                            🎯 ANVISIERE WETTERSTATION // RADAR DISH
+                        </button>
+                    </div>
+
+                </div>
+            `;
+        };
+
+        renderDeepDive(metar);
+        const liveIcao = metar.icaoId || parseRawMetar(metar.rawOb || metar.raw_metar || '').icao;
+        if (liveIcao && liveIcao !== 'METAR' && !metar._liveAwcFetched) {
+            fetch(`/api/aviation/metar?ids=${encodeURIComponent(liveIcao)}`)
+                .then(r => r.ok ? r.json() : null)
+                .then(arr => {
+                    const live = Array.isArray(arr) ? arr[0] : null;
+                    if (live && document.body.contains(this.container)) {
+                        renderDeepDive({ ...metar, ...live, _liveAwcFetched: true });
+                    }
+                })
+                .catch(() => {});
         }
-        const titleEl = document.getElementById('cam-active-title');
-        if (titleEl) titleEl.innerText = `AERODROME METAR // ${icao} - ${name}`;
-
-        this.container.innerHTML = `
-            <div style="position:relative;width:100%;height:100%;background:#050a14;display:flex;flex-direction:column;font-family:var(--font-mono);color:#e2e8f0;padding:14px;overflow-y:auto;box-sizing:border-box;">
-                
-                <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1e293b;padding-bottom:8px;margin-bottom:12px;flex-shrink:0;">
-                    <div>
-                        <strong style="color:#38bdf8;font-size:0.95rem;letter-spacing:0.5px;">✈️ OFFIZIELLES FLUGHAFEN-WETTER (AWC METAR)</strong>
-                        <div style="font-size:0.72rem;color:#94a3b8;">${name.toUpperCase()} // ICAO: ${icao}</div>
-                    </div>
-                    <div style="background:${catColor}22;border:1px solid ${catColor};color:${catColor};padding:2px 8px;border-radius:3px;font-size:0.68rem;font-weight:bold;">
-                        FLIGHT CAT: ${cat}
-                    </div>
-                </div>
-
-                <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(130px, 1fr));gap:8px;margin-bottom:12px;">
-                    <div style="background:#091224;border:1px solid #1e293b;padding:8px;border-radius:4px;">
-                        <div style="font-size:0.65rem;color:#64748b;">TEMPERATUR / TAUPUNKT</div>
-                        <div style="font-size:1.05rem;font-weight:bold;color:#10b981;">${temp} / ${dewp}</div>
-                    </div>
-                    <div style="background:#091224;border:1px solid #1e293b;padding:8px;border-radius:4px;">
-                        <div style="font-size:0.65rem;color:#64748b;">WINDGESCHWINDIGKEIT</div>
-                        <div style="font-size:1.05rem;font-weight:bold;color:#facc15;">${wind}</div>
-                    </div>
-                    <div style="background:#091224;border:1px solid #1e293b;padding:8px;border-radius:4px;">
-                        <div style="font-size:0.65rem;color:#64748b;">LUFTDRUCK (QNH)</div>
-                        <div style="font-size:1.05rem;font-weight:bold;color:#38bdf8;">${altim}</div>
-                    </div>
-                    <div style="background:#091224;border:1px solid #1e293b;padding:8px;border-radius:4px;">
-                        <div style="font-size:0.65rem;color:#64748b;">SICHTWEITE</div>
-                        <div style="font-size:1.05rem;font-weight:bold;color:#c084fc;">${metar.visib || '10+ KM'}</div>
-                    </div>
-                </div>
-
-                <div style="background:#091224;border:1px solid #1e293b;padding:10px;border-radius:4px;margin-bottom:12px;font-size:0.75rem;">
-                    <div style="color:#f59e0b;font-weight:bold;margin-bottom:4px;">📜 RAW TELETYPE METAR:</div>
-                    <div style="font-family:monospace;background:#030712;padding:6px 8px;border-radius:3px;color:#a3e635;border:1px solid #334155;word-break:break-all;">
-                        ${raw}
-                    </div>
-                </div>
-
-                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:auto;">
-                    <button onclick="if(window.MainPlayer) window.MainPlayer.loadNextRealCam();" class="ops-btn" style="flex:1;padding:7px;font-size:0.72rem;background:#0284c7;color:#fff;border:none;cursor:pointer;font-weight:bold;border-radius:3px;">
-                        ◀ ZURÜCK ZUR LIVE-WEBCAM
-                    </button>
-                    <button onclick="window.open('https://aviationweather.gov/data/metar/?id=${icao}', '_blank')" class="ops-btn" style="flex:1;padding:7px;font-size:0.72rem;background:#091224;border:1px solid #38bdf8;color:#38bdf8;cursor:pointer;font-weight:bold;border-radius:3px;">
-                        ✈️ AVIATION WEATHER CENTER (AWC) ÖFFNEN
-                    </button>
-                    <button onclick="if(window.MainPlayer) window.MainPlayer.showRadarStationCommandDeck({ id: '${icao}', name: '${name.replace(/'/g, '')}', agency: 'Aviation Weather METAR / TDWR', lat: ${metar.lat || 50.0}, lon: ${metar.lon || 10.0}, elevation: ${metar.elev || 150} });" class="ops-btn" style="flex:1;padding:7px;font-size:0.72rem;background:rgba(0,240,255,0.22);border:1px solid #00f0ff;color:#00f0ff;cursor:pointer;font-weight:900;border-radius:3px;box-shadow:0 0 10px rgba(0,240,255,0.3);">
-                        🎯 ANVISIERE WETTERSTATION // RADAR DISH
-                    </button>
-                </div>
-
-            </div>
-        `;
     }
 
         showKiwiSdrDeepDive(sdr) {
