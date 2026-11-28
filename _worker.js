@@ -972,7 +972,45 @@ const CHASER_YT = {
   "live storms media": "UC1nJElGcVcTpeZJVyxEbzJw"
 };
 let chaserCache = { ts: 0, data: null };
+const _chaserPrevPositions = new Map();
 const CHASER_MAX_AGE_MS = 2 * 60 * 60 * 1000;
+
+function _headingToCardinal(deg) {
+  if (deg == null || !isFinite(deg)) return null;
+  const dirs = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+  return dirs[Math.round(((deg % 360) + 360) % 360 / 22.5) % 16];
+}
+
+function _computeBearingDeg(lat1, lon1, lat2, lon2) {
+  const toRad = d => d * Math.PI / 180;
+  const y = Math.sin(toRad(lon2 - lon1)) * Math.cos(toRad(lat2));
+  const x = Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) - Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(toRad(lon2 - lon1));
+  return Math.round(((Math.atan2(y, x) * 180 / Math.PI) + 360) % 360);
+}
+
+function _enrichChaserVector(chaser) {
+  const prev = _chaserPrevPositions.get(chaser.id);
+  const nowTs = chaser.updated ? Date.parse(chaser.updated) : Date.now();
+  if (prev && isFinite(nowTs) && nowTs > prev.ts) {
+    const dtHours = (nowTs - prev.ts) / 3600000;
+    const distKm = _haversineKm(prev.lat, prev.lon, chaser.lat, chaser.lon);
+    if (dtHours > 0.002 && dtHours < 1.5 && distKm >= 0.05 && distKm <= 220) {
+      const mph = Math.round(distKm * 0.621371 / dtHours);
+      if (mph >= 2 && mph <= 110) {
+        if (chaser.speed == null || chaser.speed === 0) chaser.speed = mph;
+        if (chaser.heading == null) {
+          chaser.heading = _computeBearingDeg(prev.lat, prev.lon, chaser.lat, chaser.lon);
+          chaser.headingLabel = _headingToCardinal(chaser.heading);
+        }
+        if (chaser.status === "ACTIVE" || chaser.status === "STATIONARY") chaser.status = "MOVING";
+      }
+    }
+  }
+  if (isFinite(chaser.lat) && isFinite(chaser.lon) && isFinite(nowTs)) {
+    _chaserPrevPositions.set(chaser.id, { lat: chaser.lat, lon: chaser.lon, ts: nowTs });
+  }
+  return chaser;
+}
 
 async function chaserFetchT(url, ms = 4000, init = {}) {
   return safeUpstreamFetch(url, { timeoutMs: ms, ...init });
@@ -989,10 +1027,16 @@ function parseSpotterChasers(text) {
     const line = raw.trim();
     if (line.startsWith("Object:")) {
       const [la, lo] = line.slice(7).split(",").map(Number);
-      cur = (isFinite(la) && isFinite(lo)) ? { lat: la, lon: lo, tip: null } : null;
+      cur = (isFinite(la) && isFinite(lo)) ? { lat: la, lon: lo, tip: null, iconHeading: null } : null;
     } else if (cur && line.startsWith("Icon:")) {
       const m = line.match(/"([^"]*)"/);
-      if (m) cur.tip = m[1];
+      if (m) {
+        cur.tip = m[1];
+      } else {
+        const parts = line.slice(5).split(",");
+        const deg = Number(parts[2]);
+        if (isFinite(deg) && deg > 0 && deg <= 360) cur.iconHeading = deg % 360;
+      }
     } else if (line === "End:" && cur) {
       if (cur.tip) {
         const parts = cur.tip.split("\\n").map(s => s.trim());
@@ -1002,12 +1046,17 @@ function parseSpotterChasers(text) {
           const hd = cur.tip.match(/Heading:\s*([A-Z]+)\s*\((\d+)\)/);
           const sp = cur.tip.match(/Speed:\s*([\d.]+)/);
           const tw = cur.tip.match(/Twitter:\s*(https:\/\/(?:www\.)?(?:twitter|x)\.com\/[A-Za-z0-9_]+)/);
+          const noteM = cur.tip.match(/Note:\s*([^\n]+)/);
+          const isStat = /STATIONARY/.test(cur.tip);
+          const hdgNum = hd ? (Number(hd[2]) % 360) : (isStat ? null : cur.iconHeading);
+          const hdgLbl = hd ? hd[1] : _headingToCardinal(hdgNum);
           out.push({
             name: parts[0], lat: cur.lat, lon: cur.lon,
-            heading: hd ? Number(hd[2]) : null,
-            headingLabel: hd ? hd[1] : null,
-            speed: sp ? Number(sp[1]) : 0,
-            status: /STATIONARY/.test(cur.tip) ? "STATIONARY" : "MOVING",
+            heading: hdgNum,
+            headingLabel: hdgLbl,
+            speed: sp ? Number(sp[1]) : (isStat ? 0 : null),
+            status: isStat ? "STATIONARY" : "MOVING",
+            note: noteM ? noteM[1].trim() : null,
             updated: new Date(ts).toISOString(),
             twitter: tw ? tw[1] : null
           });
@@ -1081,12 +1130,14 @@ async function handleChasers() {
             }
           }
           lscCount++;
-          byName.set(p.name.toLowerCase(), {
+          const hdg = p.heading != null ? Number(p.heading) : null;
+          byName.set(p.name.toLowerCase(), _enrichChaserVector({
             id: "lsc-" + chaserSlug(p.name), name: p.name, lat: c[1], lon: c[0],
-            heading: p.heading != null ? Number(p.heading) : null, headingLabel: null, speed: 0,
-            status: stream ? "STREAMING" : (p.heading != null ? "MOVING" : "ACTIVE"), location: p.location || null,
+            heading: hdg, headingLabel: _headingToCardinal(hdg),
+            speed: p.speed != null ? Number(p.speed) : null,
+            status: stream ? "STREAMING" : (hdg != null ? "MOVING" : "ACTIVE"), location: p.location || null,
             updated: new Date(ts).toISOString(), source: "LiveStormChasing", twitter: null, stream
-          });
+          }));
         }));
       }
     } catch (e) {}
@@ -1109,12 +1160,12 @@ async function handleChasers() {
             if (vid) stream = { type: "youtube", embedUrl: `https://www.youtube-nocookie.com/embed/${vid}?autoplay=1&mute=1`, verified: true };
           }
           spotterCount++;
-          byName.set(key, {
+          byName.set(key, _enrichChaserVector({
             id: "sn-" + chaserSlug(s.name), name: s.name, lat: s.lat, lon: s.lon,
             heading: s.heading, headingLabel: s.headingLabel, speed: s.speed,
-            status: stream ? "STREAMING" : s.status, location: null,
+            status: stream ? "STREAMING" : s.status, location: null, note: s.note || null,
             updated: s.updated, source: "Spotter Network", twitter: s.twitter, stream
-          });
+          }));
         }));
       }
     } catch (e) {}

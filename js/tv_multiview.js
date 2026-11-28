@@ -2058,11 +2058,19 @@
             if (!chaser) return;
             const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
             const hasVideo = !!(chaser.stream && (chaser.stream.url || chaser.stream.embedUrl) && chaser.stream.verified !== false);
-            const hd = chaser.heading != null ? `${chaser.headingLabel ? esc(chaser.headingLabel) + ' ' : ''}${esc(chaser.heading)}°` : '—';
-            const spd = chaser.speed ? `${esc(chaser.speed)} mph` : (chaser.status === 'STATIONARY' ? 'Stationary' : '—');
-            const isMoving = chaser.status === 'MOVING' || (chaser.speed && Number(chaser.speed) > 2);
-            const headingDeg = (chaser.heading != null && !isNaN(chaser.heading)) ? Number(chaser.heading) : 0;
-            const wxDomId = `chaser-wx-${String(chaser.id || 'spotter').replace(/[^a-zA-Z0-9_-]/g, '')}`;
+            const hasHeading = chaser.heading != null && isFinite(Number(chaser.heading));
+            const headingDeg = hasHeading ? Number(chaser.heading) : 0;
+            const hd = hasHeading
+                ? `${chaser.headingLabel ? esc(chaser.headingLabel) + ' ' : ''}${Math.round(headingDeg)}°`
+                : (chaser.status === 'STATIONARY' ? 'Stationär (0°)' : 'Kurs n/v');
+            const numSpeed = (chaser.speed != null && isFinite(Number(chaser.speed))) ? Number(chaser.speed) : null;
+            const spd = (numSpeed != null && numSpeed > 0)
+                ? `${Math.round(numSpeed)} mph (${Math.round(numSpeed * 1.60934)} km/h)`
+                : (chaser.status === 'STATIONARY' ? '0 km/h (Stationär)' : 'GPS aktiv (Speed n/v)');
+            const isMoving = chaser.status === 'MOVING' || chaser.status === 'STREAMING' || (numSpeed != null && numSpeed > 2) || hasHeading;
+            const pingMins = chaser.updated ? Math.max(0, Math.round((Date.now() - Date.parse(chaser.updated)) / 60000)) : null;
+            const pingLabel = pingMins != null ? `vor ${pingMins} Min.` : 'Live';
+            const wxDomId = `chaser-wx-${String(chaser.id || 'spotter').replace(/[^a-zA-Z0-9_-]/g, '')}-${Date.now()}`;
 
             const buildTelemetryCockpitHtml = (streamNotice = '') => `
                 <div class="chaser-telemetry-hud" style="width:100%;height:100%;background:radial-gradient(ellipse at center, #0b1528 0%, #030712 100%);color:#f1f5f9;font-family:var(--font-mono, monospace);padding:14px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;border:1px solid #1e293b;position:relative;overflow-y:auto;">
@@ -2070,13 +2078,14 @@
                         <div>
                             <div style="font-size:13px;font-weight:900;color:#fbbf24;letter-spacing:1px;display:flex;align-items:center;gap:6px;">
                                 <span>📍 SPOTTER-TELEMETRIE</span>
-                                <span style="font-size:10px;background:rgba(245,158,11,0.2);color:#fbbf24;padding:2px 6px;border-radius:3px;border:1px solid #f59e0b;">GPS-BODENSIGNAL</span>
+                                <span style="font-size:10px;background:rgba(245,158,11,0.2);color:#fbbf24;padding:2px 6px;border-radius:3px;border:1px solid #f59e0b;">GPS ${esc(pingLabel)}</span>
                             </div>
                             <div style="font-size:17px;font-weight:800;color:#ffffff;margin-top:2px;">⚡ ${esc(chaser.name)}</div>
+                            ${chaser.location ? `<div style="font-size:11px;color:#38bdf8;">📍 ${esc(chaser.location)}</div>` : ''}
                         </div>
                         <div style="text-align:right;">
                             <div style="font-size:10px;color:#94a3b8;">QUELLE: ${esc((chaser.source || 'Spotter Network').toUpperCase())}</div>
-                            <div style="font-size:11px;font-weight:700;color:${isMoving ? '#22c55e' : '#94a3b8'};">${isMoving ? '🟢 IN BEWEGUNG' : '⚪ STATIONÄR'}</div>
+                            <div style="font-size:11px;font-weight:700;color:${isMoving ? '#22c55e' : '#94a3b8'};">${isMoving ? '🟢 IN BEWEGUNG / AKTIV' : '⚪ STATIONÄR'}</div>
                         </div>
                     </div>
 
@@ -2084,13 +2093,13 @@
                         <div style="background:rgba(15,23,42,0.7);border:1px solid rgba(245,158,11,0.3);border-radius:6px;padding:8px;display:flex;align-items:center;justify-content:space-between;">
                             <div>
                                 <div style="font-size:9px;color:#94a3b8;">KURS / RICHTUNG</div>
-                                <div style="font-size:15px;font-weight:800;color:#fbbf24;">${hd}</div>
+                                <div style="font-size:14px;font-weight:800;color:${hasHeading ? '#fbbf24' : '#94a3b8'};">${hd}</div>
                             </div>
-                            <div style="font-size:20px;transform:rotate(${headingDeg}deg);display:inline-block;color:#f59e0b;filter:drop-shadow(0 0 6px #f59e0b);">▲</div>
+                            <div style="font-size:20px;transform:rotate(${headingDeg}deg);display:inline-block;color:${hasHeading ? '#f59e0b' : '#475569'};opacity:${hasHeading ? '1' : '0.35'};${hasHeading ? 'filter:drop-shadow(0 0 6px #f59e0b);' : ''}">▲</div>
                         </div>
                         <div style="background:rgba(15,23,42,0.7);border:1px solid rgba(56,189,248,0.3);border-radius:6px;padding:8px;">
                             <div style="font-size:9px;color:#94a3b8;">GESCHWINDIGKEIT</div>
-                            <div style="font-size:15px;font-weight:800;color:#38bdf8;">${spd}</div>
+                            <div style="font-size:14px;font-weight:800;color:${numSpeed > 0 ? '#38bdf8' : '#cbd5e1'};">${spd}</div>
                         </div>
                         <div style="background:rgba(15,23,42,0.7);border:1px solid rgba(148,163,184,0.3);border-radius:6px;padding:8px;">
                             <div style="font-size:9px;color:#94a3b8;">GPS POSITION</div>
@@ -2098,12 +2107,12 @@
                         </div>
                         <div style="background:rgba(15,23,42,0.7);border:1px solid rgba(148,163,184,0.3);border-radius:6px;padding:8px;">
                             <div style="font-size:9px;color:#94a3b8;">LOKALES BODENWETTER</div>
-                            <div id="${wxDomId}" style="font-size:11px;font-weight:700;color:#38bdf8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Lade NOAA/Meteo Daten...</div>
+                            <div id="${wxDomId}" style="font-size:11px;font-weight:700;color:#38bdf8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Lade Open-Meteo Live...</div>
                         </div>
                     </div>
 
                     <div style="background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.25);border-radius:4px;padding:8px;font-size:10.5px;color:#cbd5e1;line-height:1.4;">
-                        ℹ️ <b>Wetter-Beobachter Telemetrie:</b> ${streamNotice ? esc(streamNotice) : 'Dieser Chaser übermittelt aktive Echtzeit-GPS-Positions- und Vektordaten an das Spotter Network & NOAA NWS. Aktuell wird von diesem Fahrzeug kein Video-Livestream ausgestrahlt (Zero-Fake Policy: Kein Stock-Bild-Fallback).'}
+                        ℹ️ <b>Wetter-Beobachter Telemetrie:</b> ${streamNotice ? esc(streamNotice) : (chaser.note ? `Spotter-Notiz: "${esc(chaser.note)}" — Echtzeit-GPS via ${esc(chaser.source || 'Spotter Network')}.` : `Aktives Echtzeit-GPS-Signal via ${esc(chaser.source || 'Spotter Network')} (Update ${esc(pingLabel)}). Aktuell wird von diesem Fahrzeug kein Live-Video gesendet (Zero-Fake Policy).`)}
                     </div>
 
                     <div style="display:flex;gap:6px;margin-top:8px;">
@@ -2126,10 +2135,17 @@
                         const el = document.getElementById(wxDomId);
                         if (el && d && d.current) {
                             const c = d.current;
-                            el.textContent = `${c.temperature_2m}°C | Wind ${c.wind_speed_10m} km/h | ${Math.round(c.surface_pressure || 1013)} hPa`;
+                            const pressTxt = c.surface_pressure != null ? `${Math.round(c.surface_pressure)} hPa` : 'Druck n/v';
+                            const gustTxt = c.wind_gusts_10m != null ? ` (Böen ${c.wind_gusts_10m})` : '';
+                            el.textContent = `${c.temperature_2m != null ? c.temperature_2m + '°C' : '--'} | Wind ${c.wind_speed_10m != null ? c.wind_speed_10m + ' km/h' : '--'}${gustTxt} | ${pressTxt}`;
+                        } else if (el) {
+                            el.textContent = 'Wetterdaten n/v';
                         }
                     })
-                    .catch(() => {});
+                    .catch(() => {
+                        const el = document.getElementById(wxDomId);
+                        if (el) el.textContent = 'Wetterdaten n/v';
+                    });
             };
 
             const mountChaserHls = (containerEl) => {

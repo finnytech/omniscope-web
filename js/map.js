@@ -5966,8 +5966,8 @@ class OperationsMap {
 
         const live = isRealStreamer(c);
         const mins = c.updated ? Math.max(0, Math.round((Date.now() - Date.parse(c.updated)) / 60000)) : null;
-        const hd = c.heading != null ? `${c.headingLabel ? esc(c.headingLabel) + ' ' : ''}${esc(c.heading)}°` : '—';
-        const spd = c.speed ? `${esc(c.speed)} mph` : (c.status === 'STATIONARY' ? 'Stationary' : '—');
+        const hd = c.heading != null ? `${c.headingLabel ? esc(c.headingLabel) + ' ' : ''}${Math.round(Number(c.heading))}°` : (c.status === 'STATIONARY' ? 'Stationär (0°)' : 'Kurs n/v');
+        const spd = (c.speed != null && Number(c.speed) > 0) ? `${esc(c.speed)} mph` : (c.status === 'STATIONARY' ? '0 km/h (Stationär)' : 'GPS aktiv (Speed n/v)');
 
         return `
             <div class="chaser-popup-body">

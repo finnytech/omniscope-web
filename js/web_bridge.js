@@ -3700,7 +3700,10 @@ const PRIMARY_US_STATIONS = [
                             lat: coords[1],
                             lon: coords[0],
                             heading: p.heading != null ? Number(p.heading) : null,
-                            speed: 0,
+                            speed: p.speed != null ? Number(p.speed) : null,
+                            status: p.heading != null ? "MOVING" : "ACTIVE",
+                            location: p.location || null,
+                            updated: p.gps_update ? new Date(String(p.gps_update).replace(" ", "T") + "Z").toISOString() : new Date().toISOString(),
                             source: "LiveStormChasing",
                             stream: null
                         };
