@@ -3551,7 +3551,13 @@
 
             if (url) {
 
-                this.standaloneSatLayer = L.tileLayer(url, { opacity: 0.68, zIndex: 20, maxNativeZoom: 9, maxZoom: 19 }).addTo(mc.map);
+                this.standaloneSatLayer = L.tileLayer(url, {
+                    opacity: 0.68,
+                    zIndex: 20,
+                    maxNativeZoom: 9,
+                    maxZoom: 19,
+                    className: (satMode === 'goes_vis' || satMode === 'nasa_gibs') ? 'sat-vis-overlay' : ''
+                }).addTo(mc.map);
 
             }
 
@@ -3577,29 +3583,31 @@
 
             mc.baseLayers['goes-geocolor-live'] = L.layerGroup([
 
-                L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 }),
+                L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 17, maxZoom: 19 }),
 
-                L.tileLayer(`https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/goes-east-vis-1km-900913/{z}/{x}/{y}.png?_ts=${tsBucket}`, { opacity: 0.72, maxNativeZoom: 10, maxZoom: 19 }),
+                L.tileLayer(`https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/goes-east-vis-1km-900913/{z}/{x}/{y}.png?_ts=${tsBucket}`, { opacity: 0.72, maxNativeZoom: 10, maxZoom: 19, className: 'sat-vis-overlay' }),
 
-                L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 })
+                L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 17, maxZoom: 19 })
 
             ]);
 
             mc.baseLayers['goes-ir-live'] = L.layerGroup([
 
-                L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 }),
+                L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 17, maxZoom: 19 }),
 
-                L.tileLayer(`https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/goes-east-ir-4km-900913/{z}/{x}/{y}.png?_ts=${tsBucket}`, { opacity: 0.78, maxNativeZoom: 10, maxZoom: 19 }),
+                L.tileLayer(`https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/goes-east-ir-4km-900913/{z}/{x}/{y}.png?_ts=${tsBucket}`, { opacity: 0.72, maxNativeZoom: 10, maxZoom: 19 }),
 
-                L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 })
+                L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 17, maxZoom: 19 })
 
             ]);
 
             mc.baseLayers['nasa-gibs-live'] = L.layerGroup([
 
-                L.tileLayer('https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/default/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg', { maxNativeZoom: 9, maxZoom: 19 }),
+                L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 17, maxZoom: 19 }),
 
-                L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 })
+                L.tileLayer('https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/default/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg', { opacity: 0.78, maxNativeZoom: 9, maxZoom: 19, className: 'sat-vis-overlay' }),
+
+                L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 17, maxZoom: 19 })
 
             ]);
 

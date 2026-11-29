@@ -656,11 +656,11 @@ const RADAR_PROVIDER_MODES = {
     'rainviewer_radar_grid': ['composite', 'satellite_ir'],
     'superdarn': ['composite', 'satellite_ir'],
     'eiscat': ['composite', 'satellite_ir'],
-    'nexrad': ['composite', 'dbz', 'velocity', 'echo_tops', 'dual_pol_cc', 'differential_z', 'rain_rate', 'satellite_ir', 'satellite_vis', 'satellite_wv'],
-    'nexrad_l2': ['composite', 'velocity', 'echo_tops', 'dual_pol_cc', 'rain_rate'],
-    'nexrad_l3': ['composite', 'velocity', 'echo_tops', 'dual_pol_cc', 'differential_z', 'rain_rate'],
-    'tdwr': ['composite', 'velocity', 'echo_tops'],
-    'noaa_mrms': ['composite', 'rain_rate', 'echo_tops', 'differential_z'],
+    'nexrad': ['composite', 'dbz', 'velocity', 'echo_tops', 'dual_pol_cc', 'l3_cc', 'differential_z', 'l3_zdr', 'rain_rate', 'satellite_ir', 'satellite_vis', 'satellite_wv'],
+    'nexrad_l2': ['composite', 'dbz', 'velocity', 'echo_tops', 'dual_pol_cc', 'l3_cc', 'differential_z', 'rain_rate'],
+    'nexrad_l3': ['composite', 'dbz', 'velocity', 'echo_tops', 'dual_pol_cc', 'l3_cc', 'differential_z', 'l3_zdr', 'rain_rate'],
+    'tdwr': ['composite', 'velocity', 'echo_tops', 'dual_pol_cc', 'l3_cc', 'rain_rate'],
+    'noaa_mrms': ['composite', 'dbz', 'rain_rate', 'echo_tops', 'differential_z'],
     'openmeteo_hrrr': ['composite', 'rain_rate'],
     'eccc_canada': ['composite', 'rain_rate', 'satellite_vis', 'satellite_ir'],
     'dwd': ['composite', 'rain_rate', 'storm_cells', 'satellite_vis', 'satellite_ir'],
@@ -993,6 +993,11 @@ class OperationsMap {
     }
 
     setRadarProvider(provId, mode = null, shouldSetView = false) {
+        const noaaOnlyModes = ['velocity', 'dual_pol_cc', 'l3_cc', 'differential_z', 'l3_zdr', 'echo_tops', 'dbz'];
+        const provModes = RADAR_PROVIDER_MODES[provId] || ['composite', 'satellite_ir'];
+        if (mode && !provModes.includes(mode) && noaaOnlyModes.includes(mode)) {
+            provId = 'nexrad_l3';
+        }
         this.activeRadarProvider = provId;
         this.updateRadarModesForProvider(provId);
 
@@ -1410,18 +1415,29 @@ class OperationsMap {
     initBaseLayers() {
         // 1. ESRI World Imagery (Ultra High-Res Satellite, 100% Free, NO API KEY NEEDED)
         this.baseLayers['esri-sat'] = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-            maxZoom: 19, attribution: 'ESRI World Imagery'
+            maxNativeZoom: 17, maxZoom: 19, attribution: 'ESRI World Imagery'
         });
 
         // 2. ESRI Satellite Hybrid (High-Res Satellit + Grenzen & Städte Labels, Free, NO KEY)
-        this.baseLayers['esri-hybrid'] = L.layerGroup([
-            L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 }),
-            L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 })
-        ]);
+        const esriImgLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 17, maxZoom: 19 });
+        const esriRefLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 17, maxZoom: 19 });
+        let esriErrs = 0;
+        esriImgLayer.on('tileload', () => { if (esriErrs > 0) esriErrs = Math.max(0, esriErrs - 1); });
+        esriImgLayer.on('tileerror', () => {
+            esriErrs++;
+            if (esriErrs >= 10 && this.currentBaseLayer === this.baseLayers['esri-hybrid'] && this.baseLayers['osm-standard']) {
+                esriErrs = -999;
+                console.warn('[BaseLayer] ESRI Imagery nicht erreichbar — Fallback auf OpenStreetMap.');
+                this.map.removeLayer(this.currentBaseLayer);
+                this.currentBaseLayer = this.baseLayers['osm-standard'];
+                this.currentBaseLayer.addTo(this.map);
+            }
+        });
+        this.baseLayers['esri-hybrid'] = L.layerGroup([esriImgLayer, esriRefLayer]);
 
         // 3. CartoDB Dark Matter (Tactical Dark Mode, Free, NO KEY)
         this.baseLayers['carto-dark'] = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-            maxZoom: 19, attribution: 'CartoDB Dark Matter'
+            maxNativeZoom: 19, maxZoom: 19, attribution: 'CartoDB Dark Matter'
         });
 
         // 4. NASA GIBS Black Marble (Erde bei Nacht aus dem Orbit, Free, NO KEY)
@@ -1431,45 +1447,34 @@ class OperationsMap {
 
         // 5. ESRI World Topo (Gelände & Konturen, Free, NO KEY)
         this.baseLayers['esri-topo'] = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
-            maxZoom: 19, attribution: 'ESRI Topo'
+            maxNativeZoom: 17, maxZoom: 19, attribution: 'ESRI Topo'
         });
 
         // 6. OpenTopoMap (Topografische Höhenlinien, Free, NO KEY)
         this.baseLayers['opentopomap'] = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
-            maxZoom: 17, attribution: 'OpenTopoMap'
+            maxNativeZoom: 17, maxZoom: 19, attribution: 'OpenTopoMap'
         });
 
         // 7. OpenStreetMap Humanitarian (Detail-Straßen & Infrastruktur, Free, NO KEY)
         this.baseLayers['osm-hot'] = L.tileLayer('https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png', {
-            maxZoom: 19, attribution: 'OSM Humanitarian'
-        });
-
-        // 8. Mapbox Dark & Satellite (mit hinterlegtem Key)
-        this.baseLayers['mapbox-dark'] = L.tileLayer(`https://api.mapbox.com/styles/v1/mapbox/dark-v11/tiles/{z}/{x}/{y}?access_token=${MAPBOX_TOKEN}`, {
-            tileSize: 512, zoomOffset: -1, maxZoom: 18, attribution: 'Mapbox Dark'
-        });
-
-        this.baseLayers['mapbox-sat'] = L.tileLayer(`https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12/tiles/{z}/{x}/{y}?access_token=${MAPBOX_TOKEN}`, {
-            tileSize: 512, zoomOffset: -1, maxZoom: 18, attribution: 'Mapbox Satellite'
-        });
-
-        // 9. MapTiler Vector/Raster Tiles via Verified Proxy Key
-        this.baseLayers['maptiler-streets'] = L.tileLayer('/api/tiles/maptiler/streets-v2/{z}/{x}/{y}.png', {
-            maxZoom: 19, attribution: 'MapTiler Streets'
-        });
-        this.baseLayers['maptiler-sat'] = L.tileLayer('/api/tiles/maptiler/satellite/{z}/{x}/{y}.jpg', {
-            maxZoom: 19, attribution: 'MapTiler Satellite'
-        });
-        this.baseLayers['maptiler-topo'] = L.tileLayer('/api/tiles/maptiler/topo-v2/{z}/{x}/{y}.png', {
-            maxZoom: 19, attribution: 'MapTiler Topo'
-        });
-        this.baseLayers['maptiler-dark'] = L.tileLayer('/api/tiles/maptiler/dataviz-dark/{z}/{x}/{y}.png', {
-            maxZoom: 19, attribution: 'MapTiler Dark'
+            maxNativeZoom: 17, maxZoom: 19, attribution: 'OSM Humanitarian'
         });
 
         this.baseLayers['osm-standard'] = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            maxZoom: 19, attribution: 'OSM'
+            maxNativeZoom: 19, maxZoom: 19, attribution: 'OpenStreetMap'
         });
+
+        // Keyless fallback aliases if Mapbox/MapTiler keys are absent (prevents 401/404 black map!)
+        this.baseLayers['mapbox-dark'] = MAPBOX_TOKEN
+            ? L.tileLayer(`https://api.mapbox.com/styles/v1/mapbox/dark-v11/tiles/{z}/{x}/{y}?access_token=${MAPBOX_TOKEN}`, { tileSize: 512, zoomOffset: -1, maxZoom: 18, attribution: 'Mapbox Dark' })
+            : this.baseLayers['carto-dark'];
+        this.baseLayers['mapbox-sat'] = MAPBOX_TOKEN
+            ? L.tileLayer(`https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12/tiles/{z}/{x}/{y}?access_token=${MAPBOX_TOKEN}`, { tileSize: 512, zoomOffset: -1, maxZoom: 18, attribution: 'Mapbox Satellite' })
+            : this.baseLayers['esri-hybrid'];
+        this.baseLayers['maptiler-streets'] = this.baseLayers['osm-standard'];
+        this.baseLayers['maptiler-sat'] = this.baseLayers['esri-sat'];
+        this.baseLayers['maptiler-topo'] = this.baseLayers['esri-topo'];
+        this.baseLayers['maptiler-dark'] = this.baseLayers['carto-dark'];
 
         // 10. Keyless Google Maps Providers (Traffic, Hybrid, Roads, Satellite) with auto fallback to ESRI Hybrid
         const bindGoogleBaseFallback = (layer, name) => {
@@ -2124,7 +2129,7 @@ class OperationsMap {
                 const chosenMode = e.target.value;
                 const prov = this.activeRadarProvider || 'rainviewer';
                 const supported = RADAR_PROVIDER_MODES[prov] || ['composite', 'satellite_ir'];
-                if (!supported.includes(chosenMode) && ['velocity', 'dual_pol_cc', 'differential_z', 'echo_tops', 'dbz'].includes(chosenMode)) {
+                if (!supported.includes(chosenMode) && ['velocity', 'dual_pol_cc', 'l3_cc', 'differential_z', 'l3_zdr', 'echo_tops', 'dbz'].includes(chosenMode)) {
                     // Auto-switch from non-NOAA provider (e.g. RainViewer) to NOAA NEXRAD L3 without moving the map camera
                     this.setRadarProvider('nexrad_l3', chosenMode, false);
                     return;
@@ -2151,7 +2156,7 @@ class OperationsMap {
                 const mode = this.activeRadarMode || 'composite';
                 if (['nexrad', 'nexrad_l2', 'nexrad_l3', 'tdwr'].includes(prov) && (mode === 'velocity' || mode === 'dual_pol_cc' || mode === 'l3_cc')) {
                     const suffix = (mode === 'dual_pol_cc' || mode === 'l3_cc') ? 'bdhc' : 'sr_bvel';
-                    const targetLayers = this._getNearestOpenGeoLayers(suffix, 12);
+                    const targetLayers = this._getNearestOpenGeoLayers(suffix, 6);
                     if (this.activeWmsLayer && this.activeWmsLayer._currentLayerName === targetLayers) {
                         return; // Keep active tiles cached with zero reload on zoom!
                     }
@@ -3761,6 +3766,23 @@ class OperationsMap {
             wms._currentProv = provTag;
             wms._wmsSuffix = wmsLayerName.includes('_sr_bvel') ? 'sr_bvel' : (wmsLayerName.includes('_bdhc') ? 'bdhc' : '');
             wms._wmsSiteSet = new Set(wmsLayerName.split(',').map(x => x.split(':')[0].trim()).filter(Boolean));
+            let wmsErrs = 0;
+            wms.on('tileerror', () => {
+                wmsErrs++;
+                if (wmsErrs >= 4 && this.activeWmsLayer === wms) {
+                    wmsErrs = -999;
+                    if (provTag === 'noaa_opengeo' && wmsLayerName !== 'conus:conus_bref_qcd') {
+                        console.warn(`[Radar WMS] Fallback auf NOAA CONUS QCD nach Tile-Fehler bei ${wmsLayerName}`);
+                        this._applyRadarWmsLayer('https://opengeo.ncep.noaa.gov/geoserver/ows', 'conus:conus_bref_qcd', 'noaa_opengeo', 'NOAA / NCEP OpenGeo', 16);
+                    } else if (provTag === 'knmi' && wmsLayerName !== 'RAD_NL25_PCP_CM') {
+                        console.warn(`[Radar WMS] Fallback auf KNMI RAD_NL25_PCP_CM nach Fehler bei ${wmsLayerName}`);
+                        this._applyRadarWmsLayer(wmsUrl, 'RAD_NL25_PCP_CM', 'knmi', attribution, maxZoom);
+                    } else if (provTag === 'dwd' && wmsLayerName !== 'dwd:Niederschlagsradar') {
+                        console.warn(`[Radar WMS] Fallback auf dwd:Niederschlagsradar nach Fehler bei ${wmsLayerName}`);
+                        this._applyRadarWmsLayer(wmsUrl, 'dwd:Niederschlagsradar', 'dwd', attribution, maxZoom);
+                    }
+                }
+            });
             wms.addTo(this.map);
             this.activeWmsLayer = wms;
             if (provTag === 'dwd') this.dwdNativeWms = wms;
@@ -3788,8 +3810,18 @@ class OperationsMap {
         const supported = RADAR_PROVIDER_MODES[prov];
         let mode = this.activeRadarMode || 'composite';
         if (supported && !supported.includes(mode)) {
+            if (['velocity', 'dual_pol_cc', 'l3_cc', 'differential_z', 'l3_zdr', 'echo_tops', 'dbz'].includes(mode)) {
+                this.activeRadarProvider = 'nexrad_l3';
+                return this.setRadarProvider('nexrad_l3', mode, false);
+            }
             mode = supported[0];
             this.activeRadarMode = mode;
+        }
+        // Prevent US CONUS base reflectivity overlay from covering/washing out Velocity, Dual-Pol, Echo Tops or Precip Type
+        if (this.noaaRadarLayer && this.map && this.map.hasLayer(this.noaaRadarLayer)) {
+            const hideBaseConus = ['velocity', 'dual_pol_cc', 'l3_cc', 'differential_z', 'l3_zdr', 'echo_tops'].includes(mode) &&
+                ['nexrad', 'nexrad_l2', 'nexrad_l3', 'tdwr', 'noaa_mrms'].includes(prov);
+            this.noaaRadarLayer.setOpacity(hideBaseConus ? 0.0 : (this.noaaRadarOpacity || 0.82));
         }
         const tsBucket = Math.floor(Date.now() / 30000);
 
@@ -3836,28 +3868,37 @@ class OperationsMap {
             this.updateDynamicRadarLegend(prov, mode, hudStatus);
             return;
         } else if (prov === 'knmi' || prov === 'buienradar' || prov === 'knmi_radar_composites') {
-            const knmiLayer = (mode === 'rain_rate')
+            const knmiLayer = (mode === 'rain_rate' || prov === 'buienradar')
                 ? 'RAD_NL25_PCP_CM'
-                : (prov === 'knmi' ? 'radarReflectivity/nearest' : 'Reflectivity');
-            hudStatus = mode === 'rain_rate'
+                : 'Reflectivity';
+            hudStatus = (mode === 'rain_rate' || prov === 'buienradar')
                 ? '🌧️ 🇳🇱 KNMI / BUIENRADAR PRECIP INTENSITY (RAD_NL25_PCP_CM)'
                 : (prov === 'knmi_radar_composites' ? '🇳🇱 KNMI RADAR REFLECTIVITY COMPOSITE' : '🇳🇱 KNMI DOPPLER REFLECTIVITY');
             this._applyRadarWmsLayer('https://geoservices.knmi.nl/adaguc-server?dataset=RADAR&', knmiLayer, 'knmi', 'KNMI / Buienradar', 18);
             this.updateDynamicRadarLegend(prov, mode, hudStatus);
             return;
         } else if (prov === 'eccc_canada') {
-            const isSatIr = (mode === 'satellite_ir');
-            const isSatVis = (mode === 'satellite_vis');
-            const geometLayer = isSatIr ? 'GOES-EAST_1KM_IR' : (isSatVis ? 'GOES-EAST_1KM_VIS' : (mode === 'rain_rate' ? 'RADAR_1KM_RRAI' : 'RADAR_1KM_RREC'));
-            hudStatus = (isSatIr || isSatVis)
-                ? (isSatIr ? '🛰️ ECCC GOES-EAST INFRARED (1km)' : '🛰️ ECCC GOES-EAST VISIBLE (1km)')
-                : (mode === 'rain_rate' ? '🇨🇦 ECCC MSC GEOMET PRECIP RATE (1x1 KM)' : '🇨🇦 ECCC MSC GEOMET DOPPLER RADAR (1x1 KM)');
-            this._applyRadarWmsLayer('https://geo.weather.gc.ca/geomet', geometLayer, 'eccc', 'Environment and Climate Change Canada (ECCC)', 18);
-            this.updateDynamicRadarLegend(prov, mode, hudStatus);
-            return;
+            if (mode === 'satellite_ir' || mode === 'satellite_vis') {
+                // GeoMet legacy GOES-EAST_1KM layers were deprecated; use verified rapid GOES-East tiles
+                if (this.activeWmsLayer && this.map.hasLayer(this.activeWmsLayer)) { this.map.removeLayer(this.activeWmsLayer); this.activeWmsLayer = null; }
+                tileUrl = mode === 'satellite_vis'
+                    ? `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/goes-east-vis-1km-900913/{z}/{x}/{y}.png?_ts=${tsBucket}`
+                    : `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/goes-east-ir-4km-900913/{z}/{x}/{y}.png?_ts=${tsBucket}`;
+                maxNative = 10;
+                hudStatus = mode === 'satellite_vis' ? '🛰️ CANADA / GOES-EAST VISIBLE (1km)' : '🛰️ CANADA / GOES-EAST INFRARED (4km)';
+                layerAttribution = 'NOAA / ECCC';
+            } else {
+                const geometLayer = mode === 'rain_rate' ? 'RADAR_1KM_RSNO' : 'RADAR_1KM_RRAI';
+                hudStatus = mode === 'rain_rate'
+                    ? '🇨🇦 ECCC MSC GEOMET SNOW / PRECIP (RADAR_1KM_RSNO)'
+                    : '🇨🇦 ECCC MSC GEOMET DOPPLER RADAR (RADAR_1KM_RRAI)';
+                this._applyRadarWmsLayer('https://geo.weather.gc.ca/geomet', geometLayer, 'eccc', 'Environment and Climate Change Canada (ECCC)', 18);
+                this.updateDynamicRadarLegend(prov, mode, hudStatus);
+                return;
+            }
         }
 
-        // NOAA NEXRAD & TDWR & MRMS OpenGeo WMS modes (Real Per-Site Velocity, Dual-Pol BDHC, Precip Type, Composite QCD)
+        // NOAA NEXRAD & TDWR & MRMS OpenGeo WMS modes (Real Per-Site Velocity, Dual-Pol BDHC, Echo Tops NEET, Precip Type, Composite QCD)
         const isNoaaSuite = (prov === 'nexrad' || prov === 'nexrad_l2' || prov === 'nexrad_l3' || prov === 'tdwr' || prov === 'noaa_mrms');
         if (isNoaaSuite && (
             mode === 'velocity' ||
@@ -3868,10 +3909,10 @@ class OperationsMap {
         )) {
             let noaaWmsLayer = 'conus:conus_bref_qcd';
             if (mode === 'velocity') {
-                noaaWmsLayer = this._getNearestOpenGeoLayers('sr_bvel', 12);
+                noaaWmsLayer = this._getNearestOpenGeoLayers('sr_bvel', 6);
                 hudStatus = '💨 NOAA NEXRAD DOPPLER BASE VELOCITY (SR-BVEL ECHTDATEN)';
             } else if (mode === 'dual_pol_cc' || mode === 'l3_cc') {
-                noaaWmsLayer = this._getNearestOpenGeoLayers('bdhc', 12);
+                noaaWmsLayer = this._getNearestOpenGeoLayers('bdhc', 6);
                 hudStatus = '🔬 NOAA DUAL-POL HYDROMETEOR KLASSIFIKATION (BDHC)';
             } else if (mode === 'differential_z' || mode === 'l3_zdr') {
                 noaaWmsLayer = 'conus:conus_pcpn_typ';
@@ -3894,7 +3935,9 @@ class OperationsMap {
         if (this.activeWmsLayer && this.map.hasLayer(this.activeWmsLayer)) { this.map.removeLayer(this.activeWmsLayer); this.activeWmsLayer = null; }
 
         // 3. NOAA NEXRAD / MRMS / HRRR TILE SUITE
-        if (prov === 'nexrad' || prov === 'nexrad_l2' || prov === 'nexrad_l3' || prov === 'tdwr') {
+        if (tileUrl) {
+            // already assigned (e.g. eccc satellite fallback)
+        } else if (prov === 'nexrad' || prov === 'nexrad_l2' || prov === 'nexrad_l3' || prov === 'tdwr') {
             if (mode === 'echo_tops') {
                 tileUrl = `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-eet-900913/{z}/{x}/{y}.png?_ts=${tsBucket}`;
                 hudStatus = '⚡ NOAA NEXRAD ECHO TOPS (EET)';
@@ -3943,7 +3986,7 @@ class OperationsMap {
             if (!this._jmaTileTimes || (Date.now() - this._jmaTileTimes.fetchedAt) > 120000) {
                 if (!this._jmaFetching) {
                     this._jmaFetching = true;
-                    fetch('https://www.jma.go.jp/bosai/jmatile/data/nowc/targetTimes_N1.json')
+                    fetch('/api/weather/jma-times')
                         .then(r => r.ok ? r.json() : null)
                         .then(arr => {
                             const latest = Array.isArray(arr) && arr[0];
@@ -3964,8 +4007,12 @@ class OperationsMap {
                 layerAttribution = 'Japan Meteorological Agency (JMA)';
             } else {
                 const host = this.radarHost || "https://tilecache.rainviewer.com";
-                const path = frame.path || (this.radarFrames && this.radarFrames[0] ? this.radarFrames[0].path : '/v2/radar/nowcast');
-                tileUrl = `${host}${path}/256/{z}/{x}/{y}/2/1_1.png`;
+                const validPath = frame.path || (this.radarFrames && this.radarFrames.length ? this.radarFrames[this.radarFrames.length - 1].path : null);
+                if (!validPath) {
+                    this.updateDynamicRadarLegend(prov, mode, '🇯🇵 JMA JAPAN RADAR (SYNCHRONISIERE...)');
+                    return;
+                }
+                tileUrl = `${host}${validPath}/256/{z}/{x}/{y}/2/1_1.png`;
                 maxNative = 7;
                 hudStatus = '🇯🇵 JMA JAPAN RADAR (SYNCING...)';
                 layerAttribution = 'JMA / RainViewer';
@@ -4021,7 +4068,14 @@ class OperationsMap {
         } else {
             // MULTI-FRAME GLOBAL RADAR MOSAIC (RainViewer Global)
             const host = this.radarHost || "https://tilecache.rainviewer.com";
-            const path = frame.path || (this.radarFrames && this.radarFrames[0] ? this.radarFrames[0].path : '/v2/radar/nowcast');
+            const path = frame.path || (this.radarFrames && this.radarFrames.length ? this.radarFrames[this.radarFrames.length - 1].path : null);
+            if (!path) {
+                if (!this._rvBootstrapPending) {
+                    this._rvBootstrapPending = true;
+                    this.initRadar().finally(() => { this._rvBootstrapPending = false; });
+                }
+                return;
+            }
             tileUrl = `${host}${path}/256/{z}/{x}/{y}/2/1_1.png`;
             maxNative = 7;
 
@@ -4059,12 +4113,13 @@ class OperationsMap {
 
         this.updateDynamicRadarLegend(prov, mode, hudStatus);
 
+        const isVisSatOverlay = (mode === 'satellite_vis' || prov === 'goes_east_vis' || prov === 'goes_west_vis' || prov === 'nasa_gibs_truecolor');
         const nextLayer = L.tileLayer(tileUrl, {
             opacity: this.radarOpacity,
             zIndex: 20,
             maxNativeZoom: maxNative,
             maxZoom: 19,
-            className: `radar-tile-layer radar-mode-${mode}`,
+            className: `radar-tile-layer radar-mode-${mode}${isVisSatOverlay ? ' sat-vis-overlay' : ''}`,
             attribution: layerAttribution
         });
 
@@ -4134,9 +4189,18 @@ class OperationsMap {
         const titleEl = document.getElementById('mon01-radar-box-title');
         const scaleEl = document.getElementById('mon01-radar-box-scale');
         const hudEl = document.getElementById('radar-hud-status');
-        if (hudEl) hudEl.innerText = title;
+        let displayTitle = title;
+        const usOnlyProv = ['nexrad', 'nexrad_l2', 'nexrad_l3', 'tdwr', 'noaa_mrms', 'openmeteo_hrrr'].includes(prov);
+        if (usOnlyProv && this.map) {
+            const c = this.map.getCenter();
+            const inNorthAmerica = (c.lat >= 15 && c.lat <= 72 && c.lng >= -170 && c.lng <= -52);
+            if (!inNorthAmerica) {
+                displayTitle = `${title} // ⚠️ US-CONUS AKTIV (Aktuell außerhalb Nordamerikas)`;
+            }
+        }
+        if (hudEl) hudEl.innerText = displayTitle;
         if (titleEl) {
-            titleEl.innerHTML = title;
+            titleEl.innerHTML = displayTitle;
         }
         if (!scaleEl) return;
 

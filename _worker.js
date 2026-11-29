@@ -87,7 +87,7 @@ async function handleWeatherRadar(url, fetchFn = fetch) {
       name: "Environment and Climate Change Canada (MSC GeoMet)",
       type: "wms",
       wms_url: "https://geo.weather.gc.ca/geomet",
-      wms_layer: "RADAR_1KM_RREC",
+      wms_layer: "RADAR_1KM_RRAI",
       refresh_sec: 180,
       max_native_zoom: 12,
       supported_modes: ["composite", "rain_rate", "satellite_vis", "satellite_ir"]
@@ -150,7 +150,7 @@ async function handleWeatherRadar(url, fetchFn = fetch) {
       name: "KNMI Doppler Composites",
       type: "wms",
       wms_url: "https://geoservices.knmi.nl/adaguc-server?dataset=RADAR&",
-      wms_layer: "radarReflectivity/nearest",
+      wms_layer: "Reflectivity",
       refresh_sec: 300,
       max_native_zoom: 10,
       supported_modes: ["composite", "rain_rate"]
@@ -6642,6 +6642,17 @@ const PRIMARY_US_STATIONS = [
 
         return handleHistoricalWeather(url);
 
+      }
+
+      if (url.pathname === "/api/weather/jma-times") {
+        try {
+          const jr = await safeUpstreamFetch("https://www.jma.go.jp/bosai/jmatile/data/nowc/targetTimes_N1.json", { timeoutMs: 5000, cacheTtlSec: 120 });
+          if (jr && jr.ok) {
+            const arr = await jr.json();
+            return jsonResponse(arr, 200, { "Cache-Control": "public, max-age=120" });
+          }
+        } catch (_) {}
+        return jsonResponse([], 200, { "Cache-Control": "public, max-age=60" });
       }
 
 

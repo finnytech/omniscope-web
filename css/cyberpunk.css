@@ -2156,15 +2156,13 @@ body {
    ULTRA 100+ FPS HARDWARE COMPOSITING & LEAFLET GPU ACCELERATION
    ========================================================================= */
 
-#operations-map,
-.leaflet-container,
-.leaflet-pane,
-.leaflet-tile-pane,
-.leaflet-marker-pane,
-.leaflet-overlay-pane {
-    will-change: transform;
-    transform: translateZ(0);
-    backface-visibility: hidden;
+/* Avoid transform/will-change overrides on Leaflet panes: CSS transform:translateZ(0) collides
+   with Leaflet's dynamic translate3d() pan/zoom offsets and causes black tile-dropouts in Chromium. */
+.leaflet-container {
+    background: #070d1a !important;
+}
+.sat-vis-overlay {
+    mix-blend-mode: screen;
 }
 
 /* CSS containment to eliminate browser layout reflows during marker interaction.
@@ -5457,12 +5455,14 @@ path.subsea-cable-path {
     margin-top: -6px;
 }
 
-/* Distinct Visual Filters for Doppler Radar Modes */
-.radar-mode-velocity { filter: hue-rotate(140deg) saturate(1.85) contrast(1.22); }
-.radar-mode-dual_pol_cc { filter: hue-rotate(250deg) saturate(1.6) contrast(1.15); }
-.radar-mode-differential_z { filter: hue-rotate(45deg) saturate(1.65) contrast(1.15); }
-.radar-mode-echo_tops { filter: saturate(1.4) contrast(1.18); }
-.radar-mode-rain_rate { filter: saturate(1.3) contrast(1.1); }
+/* Preserve authentic Doppler Velocity / Dual-Pol colors (only mild contrast polish) */
+.radar-mode-velocity { filter: saturate(1.12) contrast(1.06); }
+.radar-mode-dual_pol_cc,
+.radar-mode-l3_cc { filter: saturate(1.1) contrast(1.05); }
+.radar-mode-differential_z,
+.radar-mode-l3_zdr { filter: saturate(1.1) contrast(1.05); }
+.radar-mode-echo_tops { filter: saturate(1.15) contrast(1.08); }
+.radar-mode-rain_rate { filter: saturate(1.15) contrast(1.06); }
 
 
 /* =========================================================================
