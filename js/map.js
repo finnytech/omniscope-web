@@ -3748,6 +3748,9 @@ class OperationsMap {
                 this.map.removeLayer(this.activeWmsLayer);
                 this.activeWmsLayer = null;
             }
+            const wmsClass = wmsLayerName.includes('_sr_bvel')
+                ? 'radar-wms-layer radar-mode-velocity'
+                : (wmsLayerName.includes('_bdhc') ? 'radar-wms-layer radar-mode-dual_pol_cc' : 'radar-wms-layer');
             const wms = L.tileLayer.wms(wmsUrl, {
                 layers: wmsLayerName,
                 styles: '',
@@ -3758,6 +3761,7 @@ class OperationsMap {
                 keepBuffer: 6,
                 updateWhenZooming: false,
                 updateWhenIdle: true,
+                className: wmsClass,
                 zIndex: 600,
                 attribution
             });
@@ -3769,7 +3773,7 @@ class OperationsMap {
             let wmsErrs = 0;
             wms.on('tileerror', () => {
                 wmsErrs++;
-                if (wmsErrs >= 4 && this.activeWmsLayer === wms) {
+                if (wmsErrs >= 8 && this.activeWmsLayer === wms) {
                     wmsErrs = -999;
                     if (provTag === 'noaa_opengeo' && wmsLayerName !== 'conus:conus_bref_qcd') {
                         console.warn(`[Radar WMS] Fallback auf NOAA CONUS QCD nach Tile-Fehler bei ${wmsLayerName}`);
@@ -5239,8 +5243,14 @@ class OperationsMap {
         }
 
         if (Array.isArray(this.rawLsrReports)) {
+            const nowMs = Date.now();
             this.rawLsrReports.forEach((rep, idx) => {
                 if (!isFinite(rep.lat) || !isFinite(rep.lon)) return;
+                if (rep.valid) {
+                    const ts = Date.parse(rep.valid);
+                    // Only treat recent LSRs (<= 120 min) as active live intercept targets; older reports remain on the map as historical pins
+                    if (Number.isFinite(ts) && ((nowMs - ts) / 60000) > 120) return;
+                }
                 const tUp = String(rep.type || '').toUpperCase();
                 const magNum = parseFloat(rep.magnitude || '0');
                 const isSevereRep =
@@ -5907,13 +5917,22 @@ class OperationsMap {
             this.rawLsrReports = reps;
             const tag = document.getElementById('lsr-reports-count-tag');
             if (tag) tag.innerText = reps.length;
+            const nowMs = Date.now();
             reps.forEach(rep => {
                 const tUpper = String(rep.type || '').toUpperCase();
+                const validMs = rep.valid ? Date.parse(rep.valid) : NaN;
+                const ageMin = Number.isFinite(validMs) ? Math.max(0, Math.round((nowMs - validMs) / 60000)) : null;
+                const isHistorical = ageMin !== null && ageMin > 120;
+                const ageLabel = ageMin === null ? '' : (ageMin < 60 ? `vor ${ageMin} Min` : `vor ${(ageMin / 60).toFixed(1)} Std.${isHistorical ? ' (HISTORISCH)' : ''}`);
                 const col = tUpper.includes('TORN') ? '#ef4444' : (tUpper.includes('HAIL') ? '#ec4899' : '#f59e0b');
                 const mag = rep.magnitude != null ? ` (${rep.magnitude} ${rep.unit || ''})` : '';
                 L.circleMarker([rep.lat, rep.lon], {
-                    radius: 5, color: '#fff', weight: 1, fillColor: col, fillOpacity: 0.9
-                }).bindPopup(`<div style="font-family:var(--font-mono);font-size:11px;"><b style="color:${col};">🌩️ IEM LSR: ${esc(rep.type)}${esc(mag)}</b><br/>${esc(rep.city)}, ${esc(rep.state)}<br/><small>${esc(rep.valid)} // WFO: ${esc(rep.wfo)}</small>${rep.remark ? `<div style="margin-top:4px;color:#cbd5e1;">${esc(rep.remark)}</div>` : ''}</div>`)
+                    radius: isHistorical ? 4 : 5,
+                    color: isHistorical ? '#94a3b8' : '#fff',
+                    weight: 1,
+                    fillColor: col,
+                    fillOpacity: isHistorical ? 0.45 : 0.9
+                }).bindPopup(`<div style="font-family:var(--font-mono);font-size:11px;"><b style="color:${col};">🌩️ IEM LSR: ${esc(rep.type)}${esc(mag)}</b><br/>${esc(rep.city)}, ${esc(rep.state)}<br/><small>${esc(rep.valid)}${ageLabel ? ` · <b>${esc(ageLabel)}</b>` : ''} // WFO: ${esc(rep.wfo)}</small>${rep.remark ? `<div style="margin-top:4px;color:#cbd5e1;">${esc(rep.remark)}</div>` : ''}</div>`)
                   .addTo(this.lsrReportsLayer);
             });
             if (typeof this.updateLiveStormSidePanel === 'function') this.updateLiveStormSidePanel();

@@ -337,6 +337,9 @@
         if (lsrFunnel) {
             score += 22;
             reasons.push('🌪️ IEM / Spotter Meldung: Trichterwolke (Funnel Cloud)');
+            if (!isTornadoWarning && !isTorObserved && velKts < 25 && !hookEcho && dbz < 55) {
+                reasons.push('ℹ️ Keine aktive Doppler-Rotation bestätigt (mgl. Kaltluft-Trichter / abziehende Zelle)');
+            }
         }
         if (dbz >= 62) {
             score += 9;
@@ -798,12 +801,14 @@
 
         /**
          * Samples visible radar tile pixel gradients in MON-01 when CORS permits (never throws on cross-origin tainted tiles).
+         * Strictly separates Velocity tiles (sr_bvel / radar-mode-velocity) from Reflectivity tiles and ignores Traffic/BaseMaps.
          */
         sampleRadarTileVelocityHint(lat, lon) {
             try {
                 if (!this.mc || !this.mc.map) return null;
                 const container = this.mc.map.getContainer();
                 if (!container) return null;
+                const isVelocityMode = this.mc.activeRadarMode === 'velocity';
                 const imgs = container.querySelectorAll('.leaflet-tile-pane img');
                 if (!imgs.length) return null;
                 const pt = this.mc.map.latLngToContainerPoint([lat, lon]);
@@ -811,6 +816,20 @@
                 for (let i = 0; i < imgs.length; i++) {
                     const img = imgs[i];
                     if (!img.complete || img.naturalWidth < 16) continue;
+                    // Never sample Traffic, Satellite VIS, or Base Map tiles as Doppler radar
+                    if (img.classList.contains('traffic-tile-layer') || img.classList.contains('sat-vis-overlay')) continue;
+                    const src = String(img.src || '').toLowerCase();
+                    const isVelocityTile = img.classList.contains('radar-mode-velocity') || src.includes('sr_bvel');
+                    const isReflectivityTile = !isVelocityTile && (
+                        img.classList.contains('radar-tile-layer') ||
+                        src.includes('rainviewer') ||
+                        src.includes('conus_bref') ||
+                        src.includes('conus_cref') ||
+                        src.includes('nexrad-n0q')
+                    );
+                    if (!isVelocityTile && !isReflectivityTile) continue;
+                    if (isVelocityTile && !isVelocityMode) continue;
+
                     const r = img.getBoundingClientRect();
                     const px = pt.x - (r.left - mapRect.left);
                     const py = pt.y - (r.top - mapRect.top);
@@ -833,10 +852,10 @@
                         if (R > 165 && G < 85 && B < 95) redOutbound++;
                         if (R > 160 && B > 160 && G < 110) purpleCore++;
                     }
-                    if (greenInbound >= 8 && redOutbound >= 8) {
+                    if (isVelocityTile && isVelocityMode && greenInbound >= 8 && redOutbound >= 8) {
                         return { coupletDetected: true, estDeltaKts: Math.min(85, 38 + Math.round((greenInbound + redOutbound) / 3)) };
                     }
-                    if (purpleCore >= 10) {
+                    if (isReflectivityTile && purpleCore >= 10) {
                         return { heavyCoreDbz: 64 };
                     }
                 }
@@ -900,11 +919,16 @@
             if (Array.isArray(mc.rawAlerts)) {
                 mc.rawAlerts.forEach(al => addCand(al));
             }
-            // Match LSR local storm reports (within 28 km) to storm candidates or standalone Tornado/Funnel LSRs
+            // Match recent LSR local storm reports (<= 90 min old) to storm candidates or standalone Tornado/Funnel LSRs
             if (Array.isArray(mc.rawLsrReports)) {
+                const nowMs = Date.now();
                 mc.rawLsrReports.forEach(rep => {
                     const t = String(rep.type || '').toUpperCase();
                     if (!t.includes('TORNADO') && !t.includes('FUNNEL') && !t.includes('WALL CLOUD') && !t.includes('HAIL')) return;
+                    if (rep.valid) {
+                        const ts = Date.parse(rep.valid);
+                        if (Number.isFinite(ts) && ((nowMs - ts) / 60000) > 90) return;
+                    }
                     const rLat = Number(rep.lat), rLon = Number(rep.lon);
                     if (!isFinite(rLat) || !isFinite(rLon)) return;
                     let matched = false;
@@ -1046,7 +1070,14 @@
                 mc.map.setView([lat, lon], Math.max(mc.map.getZoom() || 7, 8));
             }
             if (typeof mc.setRadarProvider === 'function') {
-                mc.setRadarProvider('nexrad_l3', mode || 'velocity', false);
+                const inNorthAmerica = (lat >= 15 && lat <= 72 && lon >= -170 && lon <= -52);
+                if (inNorthAmerica) {
+                    mc.setRadarProvider('nexrad_l3', mode || 'velocity', false);
+                } else if (lat >= 46 && lat <= 55.5 && lon >= 5 && lon <= 16) {
+                    mc.setRadarProvider('dwd', 'composite', false);
+                } else {
+                    mc.setRadarProvider('rainviewer', 'composite', false);
+                }
             }
             if (typeof mc.placeReticle === 'function') {
                 mc.placeReticle(lat, lon);
