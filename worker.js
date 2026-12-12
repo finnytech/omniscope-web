@@ -4697,8 +4697,10 @@ function getCookie(request, name) {
   return null;
 }
 
+const cleanSecret = (v) => String(v || '').replace(/^\uFEFF/, '').trim();
+
 async function verifyHumanSessionCookie(request, env) {
-  const secret = env?.SESSION_SIGNING_SECRET || env?.TURNSTILE_SECRET || env?.CF_TURNSTILE_SECRET;
+  const secret = cleanSecret(env?.SESSION_SIGNING_SECRET || env?.TURNSTILE_SECRET || env?.CF_TURNSTILE_SECRET);
   if (!secret) return false;
   const raw = getCookie(request, 'omni_human_session');
   if (!raw || !raw.includes('.')) return false;
@@ -4712,19 +4714,19 @@ async function verifyHumanSessionCookie(request, env) {
 function getConfiguredPremiumProviders(env) {
   const e = env || {};
   return {
-    mapbox: Boolean(e.MAPBOX_TOKEN),
-    maptiler: Boolean(e.MAPTILER_KEY),
-    windy: Boolean(e.WINDY_API_KEY),
-    openweather: Boolean(e.OPENWEATHER_KEY),
-    aisstream: Boolean(e.AISSTREAM_API_KEY),
-    nasa_firms: Boolean(e.NASA_FIRMS_KEY)
+    mapbox: Boolean(cleanSecret(e.MAPBOX_TOKEN)),
+    maptiler: Boolean(cleanSecret(e.MAPTILER_KEY)),
+    windy: Boolean(cleanSecret(e.WINDY_API_KEY)),
+    openweather: Boolean(cleanSecret(e.OPENWEATHER_KEY)),
+    aisstream: Boolean(cleanSecret(e.AISSTREAM_API_KEY)),
+    nasa_firms: Boolean(cleanSecret(e.NASA_FIRMS_KEY))
   };
 }
 
 async function handleTurnstileConfig(request, env) {
   const e = env || {};
-  const siteKey = e.TURNSTILE_SITE_KEY || e.CF_TURNSTILE_SITE_KEY || '';
-  const hasSecret = Boolean(e.TURNSTILE_SECRET || e.CF_TURNSTILE_SECRET);
+  const siteKey = cleanSecret(e.TURNSTILE_SITE_KEY || e.CF_TURNSTILE_SITE_KEY);
+  const hasSecret = Boolean(cleanSecret(e.TURNSTILE_SECRET || e.CF_TURNSTILE_SECRET));
   const verified = hasSecret ? await verifyHumanSessionCookie(request, e) : false;
   return jsonResponse({
     status: 'ok',
@@ -4738,7 +4740,7 @@ async function handleTurnstileConfig(request, env) {
 
 async function handleTurnstileVerify(request, env) {
   const e = env || {};
-  const secret = e.TURNSTILE_SECRET || e.CF_TURNSTILE_SECRET;
+  const secret = cleanSecret(e.TURNSTILE_SECRET || e.CF_TURNSTILE_SECRET);
   if (!secret) {
     return jsonResponse({ status: 'error', error: 'Turnstile secret not configured' }, 503);
   }
