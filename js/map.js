@@ -5924,15 +5924,13 @@ class OperationsMap {
                 const ageMin = Number.isFinite(validMs) ? Math.max(0, Math.round((nowMs - validMs) / 60000)) : null;
                 const isHistorical = ageMin !== null && ageMin > 120;
                 const ageLabel = ageMin === null ? '' : (ageMin < 60 ? `vor ${ageMin} Min` : `vor ${(ageMin / 60).toFixed(1)} Std.${isHistorical ? ' (HISTORISCH)' : ''}`);
-                const col = tUpper.includes('TORN') ? '#ef4444' : (tUpper.includes('HAIL') ? '#ec4899' : '#f59e0b');
+                const col = tUpper.includes('TORN') || tUpper.includes('FUNNEL') ? '#ef4444' : (tUpper.includes('HAIL') ? '#ec4899' : '#f59e0b');
+                const svgKind = (tUpper.includes('TORN') || tUpper.includes('FUNNEL')) ? 'tornado' : (tUpper.includes('HAIL') ? 'hail' : 'storm');
                 const mag = rep.magnitude != null ? ` (${rep.magnitude} ${rep.unit || ''})` : '';
-                L.circleMarker([rep.lat, rep.lon], {
-                    radius: isHistorical ? 4 : 5,
-                    color: isHistorical ? '#94a3b8' : '#fff',
-                    weight: 1,
-                    fillColor: col,
-                    fillOpacity: isHistorical ? 0.45 : 0.9
-                }).bindPopup(`<div style="font-family:var(--font-mono);font-size:11px;"><b style="color:${col};">🌩️ IEM LSR: ${esc(rep.type)}${esc(mag)}</b><br/>${esc(rep.city)}, ${esc(rep.state)}<br/><small>${esc(rep.valid)}${ageLabel ? ` · <b>${esc(ageLabel)}</b>` : ''} // WFO: ${esc(rep.wfo)}</small>${rep.remark ? `<div style="margin-top:4px;color:#cbd5e1;">${esc(rep.remark)}</div>` : ''}</div>`)
+                const marker = window.OmniSvgIcons
+                    ? L.marker([rep.lat, rep.lon], { icon: window.OmniSvgIcons.create(svgKind, { color: col, size: isHistorical ? 18 : 22 }) })
+                    : L.circleMarker([rep.lat, rep.lon], { radius: isHistorical ? 4 : 5, color: isHistorical ? '#94a3b8' : '#fff', weight: 1, fillColor: col, fillOpacity: isHistorical ? 0.45 : 0.9 });
+                marker.bindPopup(`<div style="font-family:var(--font-mono);font-size:11px;"><b style="color:${col};">🌩️ IEM LSR: ${esc(rep.type)}${esc(mag)}</b><br/>${esc(rep.city)}, ${esc(rep.state)}<br/><small>${esc(rep.valid)}${ageLabel ? ` · <b>${esc(ageLabel)}</b>` : ''} // WFO: ${esc(rep.wfo)}</small>${rep.remark ? `<div style="margin-top:4px;color:#cbd5e1;">${esc(rep.remark)}</div>` : ''}</div>`)
                   .addTo(this.lsrReportsLayer);
             });
             if (typeof this.updateLiveStormSidePanel === 'function') this.updateLiveStormSidePanel();

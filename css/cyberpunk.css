@@ -5702,3 +5702,223 @@ path.subsea-cable-path {
         max-height: 165px;
     }
 }
+
+
+/* ============================================================================
+   v4.0 ANVISIEREN — SINGLE-MONITOR FULL-VIEW MODE + SIDE CONTROL PANEL
+   ============================================================================ */
+.omni-anvisieren-btn {
+    background: linear-gradient(135deg, rgba(6, 182, 212, 0.22), rgba(59, 130, 246, 0.25)) !important;
+    border: 1px solid #06b6d4 !important;
+    color: #67e8f9 !important;
+    font-weight: 800 !important;
+    font-size: 0.68rem !important;
+    padding: 3px 8px !important;
+    border-radius: 4px !important;
+    cursor: pointer !important;
+    letter-spacing: 0.4px;
+    white-space: nowrap;
+    transition: all 0.18s ease;
+}
+.omni-anvisieren-btn:hover,
+.omni-anvisieren-btn.active {
+    background: #06b6d4 !important;
+    color: #020617 !important;
+    box-shadow: 0 0 12px rgba(6, 182, 212, 0.55);
+}
+
+#omni-focus-sidebar {
+    display: none;
+    position: fixed;
+    top: 0;
+    right: 0;
+    width: 288px;
+    height: 100vh;
+    z-index: 12000;
+    background: rgba(5, 10, 22, 0.97);
+    border-left: 2px solid #06b6d4;
+    box-shadow: -8px 0 32px rgba(0, 0, 0, 0.78);
+    flex-direction: column;
+    padding: 12px;
+    box-sizing: border-box;
+    font-family: var(--font-mono, monospace);
+    color: #e2e8f0;
+    backdrop-filter: blur(10px);
+}
+body.omni-single-monitor-mode #omni-focus-sidebar {
+    display: flex;
+}
+#omni-focus-sidebar.collapsed {
+    width: 48px;
+    padding: 10px 6px;
+}
+#omni-focus-sidebar.collapsed .omni-focus-title,
+#omni-focus-sidebar.collapsed .omni-focus-kicker,
+#omni-focus-sidebar.collapsed .omni-focus-actions,
+#omni-focus-sidebar.collapsed .omni-focus-section-lbl,
+#omni-focus-sidebar.collapsed .omni-focus-monitor-list,
+#omni-focus-sidebar.collapsed .omni-focus-footer {
+    display: none;
+}
+
+.omni-focus-side-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 8px;
+    border-bottom: 1px solid #1e293b;
+    padding-bottom: 8px;
+    margin-bottom: 10px;
+}
+.omni-focus-kicker {
+    font-size: 0.62rem;
+    color: #06b6d4;
+    font-weight: 800;
+    letter-spacing: 0.8px;
+}
+.omni-focus-title {
+    font-size: 0.78rem;
+    color: #f8fafc;
+    font-weight: 800;
+    margin-top: 2px;
+    word-break: break-word;
+}
+.omni-focus-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 10px;
+}
+.omni-focus-exit-btn {
+    width: 100%;
+    padding: 7px 10px !important;
+    background: rgba(239, 68, 68, 0.22) !important;
+    border: 1px solid #ef4444 !important;
+    color: #fca5a5 !important;
+    font-weight: 800 !important;
+    font-size: 0.7rem !important;
+    border-radius: 4px !important;
+    cursor: pointer;
+}
+.omni-focus-exit-btn:hover {
+    background: #ef4444 !important;
+    color: #fff !important;
+}
+.omni-focus-quick-row {
+    display: flex;
+    gap: 6px;
+}
+.omni-focus-mini-btn {
+    padding: 4px 7px !important;
+    font-size: 0.66rem !important;
+    background: rgba(30, 41, 59, 0.9) !important;
+    border: 1px solid #334155 !important;
+    color: #cbd5e1 !important;
+    border-radius: 4px !important;
+    cursor: pointer;
+}
+.omni-focus-section-lbl {
+    font-size: 0.64rem;
+    color: #94a3b8;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+    margin-bottom: 6px;
+}
+.omni-focus-monitor-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    overflow-y: auto;
+    flex: 1;
+    padding-right: 2px;
+}
+.omni-focus-mon-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    text-align: left;
+    padding: 7px 8px;
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid #1e293b;
+    border-radius: 5px;
+    color: #cbd5e1;
+    font-family: var(--font-mono, monospace);
+    font-size: 0.68rem;
+    cursor: pointer;
+    transition: all 0.14s ease;
+}
+.omni-focus-mon-item:hover {
+    border-color: #06b6d4;
+    background: rgba(6, 182, 212, 0.12);
+    color: #f8fafc;
+}
+.omni-focus-mon-item.active {
+    border-color: #06b6d4;
+    background: rgba(6, 182, 212, 0.24);
+    color: #fff;
+    box-shadow: inset 3px 0 0 #06b6d4;
+}
+.omni-focus-mon-badge {
+    display: inline-block;
+    min-width: 52px;
+    text-align: center;
+    padding: 2px 5px;
+    border-radius: 3px;
+    background: #0f172a;
+    border: 1px solid #334155;
+    color: #38bdf8;
+    font-weight: 800;
+    font-size: 0.62rem;
+    flex-shrink: 0;
+}
+.omni-focus-mon-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.omni-focus-footer {
+    border-top: 1px solid #1e293b;
+    padding-top: 8px;
+    margin-top: 8px;
+}
+.omni-focus-sec-pill {
+    font-size: 0.63rem;
+    color: #10b981;
+    background: rgba(16, 185, 129, 0.12);
+    border: 1px solid rgba(16, 185, 129, 0.35);
+    border-radius: 4px;
+    padding: 5px 7px;
+    text-align: center;
+    font-weight: 700;
+}
+
+body.omni-single-monitor-mode .omni-hidden-monitor {
+    display: none !important;
+}
+body.omni-single-monitor-mode .monitor-card.omni-targeted-monitor {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: calc(100vw - 288px) !important;
+    height: 100vh !important;
+    max-width: none !important;
+    max-height: none !important;
+    margin: 0 !important;
+    z-index: 11500 !important;
+    border-radius: 0 !important;
+    display: flex !important;
+    flex-direction: column !important;
+}
+body.omni-single-monitor-mode.omni-focus-sidebar-collapsed .monitor-card.omni-targeted-monitor {
+    width: calc(100vw - 48px) !important;
+}
+body.omni-single-monitor-mode .monitor-card.omni-targeted-monitor .monitor-body {
+    flex: 1 1 auto !important;
+    height: 100% !important;
+    min-height: 0 !important;
+}
+body.omni-single-monitor-mode .monitor-card.omni-targeted-monitor #map {
+    height: 100% !important;
+    min-height: calc(100vh - 110px) !important;
+}

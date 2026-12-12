@@ -1157,11 +1157,8 @@ class StreamPlayer {
             `;
             setTimeout(() => this.startLightningCanvasAnimation(hasThunderstorm), 50);
 
-            // 1. DYNAMIC SECOND-BY-SECOND TICKER (Active only during thunderstorm)
+            // 1. REAL ELAPSED-TIME TICKER (Zero-Fake: never fabricates simulated strikes)
             if (this.lightningTicker) clearInterval(this.lightningTicker);
-            let simulatedStrikeTimer = 0;
-            const avgStrikeIntervalSec = hasThunderstorm ? Math.max(2, Math.round(60 / (strikesMin || 24))) : 9999;
-
             this.lightningTicker = setInterval(() => {
                 const el = document.getElementById('mon02-strike-sec');
                 if (!el) {
@@ -1169,19 +1166,8 @@ class StreamPlayer {
                     this.lightningTicker = null;
                     return;
                 }
-                if (hasThunderstorm) {
-                    simulatedStrikeTimer++;
-                    if (simulatedStrikeTimer >= avgStrikeIntervalSec) {
-                        simulatedStrikeTimer = 0;
-                        this.lastStrikeTimestampMs = Date.now();
-                        const card = document.getElementById('mon02-lightning-card');
-                        if (card) {
-                            card.style.boxShadow = '0 0 30px rgba(250, 204, 21, 0.95)';
-                            setTimeout(() => { if (card) card.style.boxShadow = 'none'; }, 350);
-                        }
-                    }
-
-                    const elapsedSec = Math.max(0, Math.floor((Date.now() - (this.lastStrikeTimestampMs || Date.now())) / 1000));
+                if (hasThunderstorm && this.lastStrikeTimestampMs) {
+                    const elapsedSec = Math.max(0, Math.floor((Date.now() - this.lastStrikeTimestampMs) / 1000));
                     if (elapsedSec < 60) {
                         el.innerText = `${elapsedSec}s`;
                     } else {
@@ -4232,12 +4218,8 @@ class StreamPlayer {
             ctx = canvas.getContext('2d');
         }
 
-        const dataPoints = [];
-        for (let i = 0; i < 24; i++) {
-            dataPoints.push(bwMbps * (0.85 + Math.random() * 0.28));
-        }
-
-        let totalPackets = Math.floor(weight * 14.5);
+        // Authentic Onionoo Baseline (Zero-Fake: no fabricated Math.random() jitter/ping/packets)
+        const dataPoints = Array(24).fill(bwMbps);
         const renderTorWaveform = () => {
             if (!ctx || !canvas) return;
             const w = canvas.width;
@@ -4291,31 +4273,17 @@ class StreamPlayer {
         renderTorWaveform();
 
         this.torStreamInterval = setInterval(() => {
-            const jitter = (Math.random() - 0.48) * (bwMbps * 0.15);
-            const curBw = Math.max(0.5, Math.round((bwMbps + jitter) * 10) / 10);
-            dataPoints.shift();
-            dataPoints.push(curBw);
-
-            const newPackets = Math.floor((curBw * 1000000) / (8 * 1450) * 3);
-            totalPackets += newPackets;
-
-            const ping = Math.floor(18 + Math.random() * 16);
             const nowIso = new Date().toISOString().replace('T', ' ').slice(11, 19);
-
             const clockEl = document.getElementById('tor-live-clock');
-            if (clockEl) clockEl.innerHTML = `📡 LIVE // 3s ZYKLUS // <span style="color:#10b981;font-weight:bold;">${nowIso} UTC</span>`;
-
+            if (clockEl) clockEl.innerHTML = `📡 ONIONOO TELEMETRIE // <span style="color:#10b981;font-weight:bold;">${nowIso} UTC</span>`;
             const pktEl = document.getElementById('tor-packet-counter');
-            if (pktEl) pktEl.innerText = `${totalPackets.toLocaleString()} PAKETE DURCHGELEITET`;
-
+            if (pktEl) pktEl.innerText = `CONSENSUS WEIGHT: ${Number(weight || 0).toLocaleString()}`;
             const flowEl = document.getElementById('tor-flow-rate');
-            if (flowEl) flowEl.innerText = `${curBw} Mbps`;
-
+            if (flowEl) flowEl.innerText = `${bwMbps} Mbps (Observed)`;
             const pingEl = document.getElementById('tor-flow-ping');
-            if (pingEl) pingEl.innerText = `${ping} ms`;
-
+            if (pingEl) pingEl.innerText = `N/A (Onionoo)`;
             renderTorWaveform();
-        }, 3000);
+        }, 5000);
     }
 
     showSeismicDeepDive(data) {
@@ -4467,11 +4435,10 @@ class StreamPlayer {
             const nowIso = new Date().toISOString().replace('T', ' ').slice(11, 19);
 
             const clockEl = document.getElementById('seismic-live-clock');
-            if (clockEl) clockEl.innerHTML = `📡 LIVE // 3s ZYKLUS // <span style="color:#ef4444;font-weight:bold;">${nowIso} UTC</span>`;
+            if (clockEl) clockEl.innerHTML = `📡 USGS / EMSC EVENT // <span style="color:#ef4444;font-weight:bold;">${nowIso} UTC</span>`;
 
-            const rms = (0.25 + Math.random() * 0.38 + mag * 0.08).toFixed(2);
             const rmsEl = document.getElementById('seismic-rms-flow');
-            if (rmsEl) rmsEl.innerText = `${rms} μm/s`;
+            if (rmsEl) rmsEl.innerText = `M${Number(mag || 0).toFixed(1)} (USGS)`;
 
             renderSeismicWaveforms();
         }, 3000);
@@ -4482,16 +4449,17 @@ class StreamPlayer {
         this.container = this.resolveActiveContainer();
         if (!this.container) return;
 
-        const name = data.name || data.location_name || 'ALADIN / ICON Convective Domain';
-        const agency = data.agency || 'Numerical Weather Prediction Center';
-        const cape = data.cape_j_kg || 1850;
-        const srh = data.storm_relative_helicity || 220;
-        const shear = 45; // knots (0-6km bulk shear)
-        const li = -5.8; // Lifted index in Celsius
-        const pwat = 36; // mm
-        const cin = -18; // J/kg
+        const name = data.name || data.location_name || 'Convective Domain';
+        const agency = data.agency || 'Open-Meteo / NOAA NWP';
+        const hasCape = Number.isFinite(Number(data.cape_j_kg));
+        const cape = hasCape ? Number(data.cape_j_kg) : 0;
+        const srh = Number.isFinite(Number(data.storm_relative_helicity)) ? `${Number(data.storm_relative_helicity)} m²/s²` : 'N/A';
+        const shear = Number.isFinite(Number(data.bulk_shear_kt)) ? `${Number(data.bulk_shear_kt)} kn` : 'N/A';
+        const li = Number.isFinite(Number(data.lifted_index)) ? `${Number(data.lifted_index)} °C` : 'N/A';
+        const pwat = Number.isFinite(Number(data.pwat_mm)) ? `${Number(data.pwat_mm)} mm` : 'N/A';
+        const cin = Number.isFinite(Number(data.cin_j_kg)) ? `${Number(data.cin_j_kg)} J/kg` : 'N/A';
 
-        const riskLevel = cape >= 2000 || srh >= 250 ? 'MODERATE / HIGH CONVECTIVE RISK' : 'ENHANCED CONVECTIVE RISK';
+        const riskLevel = cape >= 2000 ? 'HIGH CONVECTIVE CAPE' : (cape >= 800 ? 'MODERATE CONVECTIVE CAPE' : 'NOMINAL / KEINE KONVEKTION');
         const color = '#f97316';
 
         const typePill = document.getElementById('mon02-active-type-pill');
@@ -4525,27 +4493,26 @@ class StreamPlayer {
                 <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(130px, 1fr));gap:8px;margin-bottom:12px;">
                     <div style="background:#140e09;border:1px solid #291a10;padding:8px;border-radius:4px;">
                         <div style="font-size:0.62rem;color:#64748b;">SURFACE CAPE</div>
-                        <div id="storm-card-cape" style="font-size:1.1rem;color:#ef4444;font-weight:bold;margin-top:2px;">${cape} J/kg</div>
+                        <div id="storm-card-cape" style="font-size:1.1rem;color:#ef4444;font-weight:bold;margin-top:2px;">${hasCape ? `${cape} J/kg` : 'N/A'}</div>
                     </div>
                     <div style="background:#140e09;border:1px solid #291a10;padding:8px;border-radius:4px;">
                         <div style="font-size:0.62rem;color:#64748b;">0-3km SRH (HELICITY)</div>
-                        <div id="storm-card-srh" style="font-size:1.1rem;color:#f97316;font-weight:bold;margin-top:2px;">${srh} m²/s²</div>
+                        <div id="storm-card-srh" style="font-size:1.1rem;color:#f97316;font-weight:bold;margin-top:2px;">${srh}</div>
                     </div>
                     <div style="background:#140e09;border:1px solid #291a10;padding:8px;border-radius:4px;">
                         <div style="font-size:0.62rem;color:#64748b;">0-6km BULK SHEAR</div>
-                        <div style="font-size:1.1rem;color:#38bdf8;font-weight:bold;margin-top:2px;">${shear} kn</div>
+                        <div style="font-size:1.1rem;color:#38bdf8;font-weight:bold;margin-top:2px;">${shear}</div>
                     </div>
                     <div style="background:#140e09;border:1px solid #291a10;padding:8px;border-radius:4px;">
                         <div style="font-size:0.62rem;color:#64748b;">LIFTED INDEX (LI)</div>
-                        <div style="font-size:1.1rem;color:#c084fc;font-weight:bold;margin-top:2px;">${li} °C</div>
+                        <div style="font-size:1.1rem;color:#c084fc;font-weight:bold;margin-top:2px;">${li}</div>
                     </div>
                 </div>
 
                 <!-- Kinematic Parameters Strip -->
                 <div style="background:#140e09;border:1px solid #291a10;padding:8px 10px;border-radius:4px;margin-bottom:12px;font-size:0.72rem;color:#94a3b8;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;">
-                    <div><strong>SUPERCELL STP COMPOSITE:</strong> <span style="color:#ef4444;font-weight:bold;">2.6 (TORNADIC POTENZIAL)</span></div>
-                    <div><strong>PRECIPITABLE WATER:</strong> <span style="color:#38bdf8;">${pwat} mm PWAT</span></div>
-                    <div><strong>DECKEL (CIN):</strong> <span style="color:#10b981;">${cin} J/kg</span></div>
+                    <div><strong>PRECIPITABLE WATER:</strong> <span style="color:#38bdf8;">${pwat}</span></div>
+                    <div><strong>DECKEL (CIN):</strong> <span style="color:#10b981;">${cin}</span></div>
                 </div>
 
                 <!-- Convective Pulse Canvas -->
@@ -4560,8 +4527,7 @@ class StreamPlayer {
                     </div>
                     <canvas id="mon02-storm-canvas" style="width:100%;height:130px;background:#050302;border-radius:4px;border:1px solid #291a10;"></canvas>
                     <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-size:0.68rem;color:#94a3b8;">
-                        <div>MESOZYKLONEN-TREND: <span id="storm-meso-trend" style="color:#f8fafc;font-weight:bold;">+3.4% / Zyklus</span></div>
-                        <div>SIMULIERTE REFLEKTIVITÄT: <span style="color:#ef4444;font-weight:bold;">56 dBZ (Hagel)</span></div>
+                        <div>DATENQUELLE: <span style="color:#10b981;font-weight:bold;">ECHTE OPEN-METEO CAPE PROGNOSE</span></div>
                         <div>MODELL: <span style="color:#f97316;">${agency}</span></div>
                     </div>
                 </div>
@@ -4576,10 +4542,7 @@ class StreamPlayer {
             ctx = canvas.getContext('2d');
         }
 
-        const capeHistory = [];
-        for (let i = 0; i < 24; i++) {
-            capeHistory.push(cape + (Math.random() - 0.5) * 120);
-        }
+        const capeHistory = Array(24).fill(cape);
 
         const renderStormWaveform = () => {
             if (!ctx || !canvas) return;
@@ -4596,7 +4559,7 @@ class StreamPlayer {
                 ctx.stroke();
             }
 
-            const maxC = Math.max(...capeHistory, cape * 1.25);
+            const maxC = Math.max(...capeHistory, 500);
             ctx.beginPath();
             ctx.strokeStyle = color;
             ctx.lineWidth = 2.2;
@@ -4618,22 +4581,25 @@ class StreamPlayer {
 
         renderStormWaveform();
 
-        this.stormStreamInterval = setInterval(() => {
-            const jitter = (Math.random() - 0.48) * 60;
-            const curCape = Math.round(cape + jitter);
-            capeHistory.shift();
-            capeHistory.push(curCape);
-
-            const nowIso = new Date().toISOString().replace('T', ' ').slice(11, 19);
-
-            const clockEl = document.getElementById('storm-live-clock');
-            if (clockEl) clockEl.innerHTML = `📡 LIVE // 3s ZYKLUS // <span style="color:${color};font-weight:bold;">${nowIso} UTC</span>`;
-
-            const capeEl = document.getElementById('storm-card-cape');
-            if (capeEl) capeEl.innerText = `${curCape} J/kg`;
-
-            renderStormWaveform();
-        }, 3000);
+        // Fetch real Open-Meteo 24h hourly CAPE when coordinates exist (Zero-Fake: never uses Math.random())
+        if (Number.isFinite(Number(data.lat)) && Number.isFinite(Number(data.lon))) {
+            fetch(`https://api.open-meteo.com/v1/forecast?latitude=${Number(data.lat).toFixed(3)}&longitude=${Number(data.lon).toFixed(3)}&hourly=cape&forecast_days=1`)
+                .then(r => r.ok ? r.json() : null)
+                .then(j => {
+                    const arr = j?.hourly?.cape;
+                    if (Array.isArray(arr) && arr.length >= 2) {
+                        capeHistory.length = 0;
+                        arr.slice(0, 24).forEach(v => capeHistory.push(Number(v || 0)));
+                        const latest = capeHistory[new Date().getUTCHours()] ?? capeHistory[0];
+                        const capeEl = document.getElementById('storm-card-cape');
+                        if (capeEl) capeEl.innerText = `${Math.round(latest)} J/kg`;
+                        const clockEl = document.getElementById('storm-live-clock');
+                        if (clockEl) clockEl.innerHTML = `📡 OPEN-METEO HOURLY CAPE // <span style="color:${color};font-weight:bold;">ECHTDATEN</span>`;
+                        renderStormWaveform();
+                    }
+                })
+                .catch(() => {});
+        }
     }
 
 

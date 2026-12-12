@@ -3664,48 +3664,62 @@ async function handleVolcanoes(url) {
       return jsonResponse(data, 200, { 'Cache-Control': 'public, max-age=300' });
     }
   } catch (err) {}
-  // High-fidelity fallback catalog of primary active volcanic calderas
+  // Zero-Fake Policy: never fabricate static volcano alert levels when upstream is unreachable
   return jsonResponse({
     type: 'FeatureCollection',
-    features: [
-      { type: 'Feature', geometry: { type: 'Point', coordinates: [14.4289, 40.8224] }, properties: { v_name: 'Vesuvius', alert: 'YELLOW', country: 'Italy', elev: 1281, type: 'Stratovolcano' } },
-      { type: 'Feature', geometry: { type: 'Point', coordinates: [15.0040, 37.7510] }, properties: { v_name: 'Mount Etna', alert: 'ORANGE', country: 'Italy', elev: 3357, type: 'Stratovolcano' } },
-      { type: 'Feature', geometry: { type: 'Point', coordinates: [15.2130, 38.7930] }, properties: { v_name: 'Stromboli', alert: 'ORANGE', country: 'Italy', elev: 924, type: 'Stratovolcano' } },
-      { type: 'Feature', geometry: { type: 'Point', coordinates: [-19.0560, 63.6330] }, properties: { v_name: 'Katla', alert: 'YELLOW', country: 'Iceland', elev: 1512, type: 'Subglacial Volcano' } },
-      { type: 'Feature', geometry: { type: 'Point', coordinates: [-22.3167, 63.8833] }, properties: { v_name: 'Fagradalsfjall', alert: 'ORANGE', country: 'Iceland', elev: 385, type: 'Shield / Fissure' } },
-      { type: 'Feature', geometry: { type: 'Point', coordinates: [138.7274, 35.3606] }, properties: { v_name: 'Mount Fuji', alert: 'GREEN', country: 'Japan', elev: 3776, type: 'Stratovolcano' } },
-      { type: 'Feature', geometry: { type: 'Point', coordinates: [130.6570, 31.5930] }, properties: { v_name: 'Sakurajima', alert: 'ORANGE', country: 'Japan', elev: 1117, type: 'Stratovolcano' } },
-      { type: 'Feature', geometry: { type: 'Point', coordinates: [106.8427, -6.1021] }, properties: { v_name: 'Krakatoa (Anak Krakatau)', alert: 'ORANGE', country: 'Indonesia', elev: 157, type: 'Caldera' } },
-      { type: 'Feature', geometry: { type: 'Point', coordinates: [110.4440, -7.5407] }, properties: { v_name: 'Mount Merapi', alert: 'RED', country: 'Indonesia', elev: 2910, type: 'Stratovolcano' } },
-      { type: 'Feature', geometry: { type: 'Point', coordinates: [-155.2870, 19.4069] }, properties: { v_name: 'Kilauea', alert: 'ORANGE', country: 'United States', elev: 1222, type: 'Shield Volcano' } },
-      { type: 'Feature', geometry: { type: 'Point', coordinates: [-155.5920, 19.4721] }, properties: { v_name: 'Mauna Loa', alert: 'YELLOW', country: 'United States', elev: 4169, type: 'Shield Volcano' } },
-      { type: 'Feature', geometry: { type: 'Point', coordinates: [-121.7603, 46.8523] }, properties: { v_name: 'Mount Rainier', alert: 'GREEN', country: 'United States', elev: 4392, type: 'Stratovolcano' } },
-      { type: 'Feature', geometry: { type: 'Point', coordinates: [-122.1950, 46.1912] }, properties: { v_name: 'Mount St. Helens', alert: 'GREEN', country: 'United States', elev: 2549, type: 'Stratovolcano' } },
-      { type: 'Feature', geometry: { type: 'Point', coordinates: [-98.6278, 19.0228] }, properties: { v_name: 'Popocatepetl', alert: 'ORANGE', country: 'Mexico', elev: 5426, type: 'Stratovolcano' } },
-      { type: 'Feature', geometry: { type: 'Point', coordinates: [-90.8808, 14.4747] }, properties: { v_name: 'Volcan de Fuego', alert: 'ORANGE', country: 'Guatemala', elev: 3763, type: 'Stratovolcano' } },
-      { type: 'Feature', geometry: { type: 'Point', coordinates: [-78.4361, -0.6806] }, properties: { v_name: 'Cotopaxi', alert: 'YELLOW', country: 'Ecuador', elev: 5897, type: 'Stratovolcano' } },
-      { type: 'Feature', geometry: { type: 'Point', coordinates: [29.2500, -1.5200] }, properties: { v_name: 'Mount Nyiragongo', alert: 'ORANGE', country: 'DR Congo', elev: 3470, type: 'Stratovolcano (Lava Lake)' } }
-    ]
-  });
+    status: 'degraded',
+    source: 'USGS / Smithsonian Volcano Upstream Unavailable',
+    features: []
+  }, 200, { 'Cache-Control': 'public, max-age=60' });
 }
 
 async function handleOceanBuoys(url) {
+  try {
+    const res = await safeUpstreamFetch('https://www.ndbc.noaa.gov/data/latest_obs/latest_obs.txt', {
+      timeoutMs: 6500,
+      cacheTtlSec: 300
+    });
+    if (res.ok) {
+      const txt = await res.text();
+      const lines = txt.split('\n');
+      const buoys = [];
+      for (let i = 2; i < lines.length && buoys.length < 60; i++) {
+        const cols = lines[i].trim().split(/\s+/);
+        if (cols.length < 18) continue;
+        const id = cols[0];
+        const lat = parseFloat(cols[1]);
+        const lon = parseFloat(cols[2]);
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+        const wvht = cols[11] !== 'MM' ? parseFloat(cols[11]) : null;
+        const pres = cols[14] !== 'MM' ? parseFloat(cols[14]) : null;
+        const wtmp = cols[17] !== 'MM' ? parseFloat(cols[17]) : null;
+        if (wvht === null && pres === null && wtmp === null) continue;
+        buoys.push({
+          id,
+          name: `NOAA NDBC Buoy ${id}`,
+          lat,
+          lon,
+          type: id.startsWith('464') || id.startsWith('524') || id.startsWith('324') ? 'tsunami_dart' : 'weather_buoy',
+          wave_height_m: Number.isFinite(wvht) ? wvht : null,
+          water_temp_c: Number.isFinite(wtmp) ? wtmp : null,
+          pressure_hpa: Number.isFinite(pres) ? pres : null,
+          tsunami_status: 'LIVE NDBC'
+        });
+      }
+      return jsonResponse({
+        status: 'ok',
+        source: 'NOAA NDBC Real-Time latest_obs.txt',
+        total_buoys: buoys.length,
+        buoys
+      }, 200, { 'Cache-Control': 'public, max-age=300' });
+    }
+  } catch (_) {}
   return jsonResponse({
-    status: 'success',
-    total_buoys: 10,
-    buoys: [
-      { id: '46403', name: 'DART Aleutian Trench', lat: 52.651, lon: -168.910, type: 'tsunami_dart', wave_height_m: 3.4, water_temp_c: 6.2, pressure_hpa: 1008.2, tsunami_status: 'NORMAL' },
-      { id: '52402', name: 'DART Mariana Trench NW', lat: 11.884, lon: 153.978, type: 'tsunami_dart', wave_height_m: 1.8, water_temp_c: 28.5, pressure_hpa: 1012.4, tsunami_status: 'NORMAL' },
-      { id: '32411', name: 'DART Peru-Chile Trench', lat: -18.067, lon: -74.750, type: 'tsunami_dart', wave_height_m: 2.1, water_temp_c: 19.2, pressure_hpa: 1014.1, tsunami_status: 'NORMAL' },
-      { id: '56001', name: 'DART Sunda Trench Java', lat: -9.992, lon: 110.155, type: 'tsunami_dart', wave_height_m: 1.5, water_temp_c: 29.1, pressure_hpa: 1010.5, tsunami_status: 'NORMAL' },
-      { id: '46407', name: 'DART Cascadia Subduction', lat: 42.600, lon: -128.850, type: 'tsunami_dart', wave_height_m: 2.8, water_temp_c: 12.8, pressure_hpa: 1017.3, tsunami_status: 'NORMAL' },
-      { id: '41002', name: 'NOAA South Hatteras (NC)', lat: 31.862, lon: -74.840, type: 'weather_buoy', wave_height_m: 2.3, water_temp_c: 24.1, pressure_hpa: 1015.6, tsunami_status: 'NORMAL' },
-      { id: '44017', name: 'NOAA Montauk Point (NY)', lat: 40.693, lon: -72.049, type: 'weather_buoy', wave_height_m: 1.6, water_temp_c: 16.4, pressure_hpa: 1018.2, tsunami_status: 'NORMAL' },
-      { id: '46005', name: 'NOAA Washington Offshore', lat: 46.100, lon: -131.000, type: 'weather_buoy', wave_height_m: 3.1, water_temp_c: 13.5, pressure_hpa: 1016.9, tsunami_status: 'NORMAL' },
-      { id: '51001', name: 'NOAA NW Hawaii Buoy', lat: 24.444, lon: -162.063, type: 'weather_buoy', wave_height_m: 2.2, water_temp_c: 26.3, pressure_hpa: 1013.7, tsunami_status: 'NORMAL' },
-      { id: '62029', name: 'MetOffice K1 Celtic Sea', lat: 48.710, lon: -12.430, type: 'weather_buoy', wave_height_m: 4.2, water_temp_c: 14.8, pressure_hpa: 1004.8, tsunami_status: 'NORMAL' }
-    ]
-  });
+    status: 'degraded',
+    source: 'NOAA NDBC Upstream Unavailable',
+    total_buoys: 0,
+    buoys: []
+  }, 200, { 'Cache-Control': 'public, max-age=60' });
 }
 
 async function handleSwpcXray(url) {
@@ -4362,25 +4376,519 @@ async function handleOsintNews(url) {
 
 
 
-  // High-fidelity fallback wire if remote RSS is temporarily blocked
-
-  const fallback = [
-
-    { id: "osint_1", title: "Zelensky & International Delegation Hold Emergency High-Level Talks", source: "BBC News", category: "defense", time_ago: "vor 4m", link: "https://www.bbc.com/news", snippet: "Diplomatic dispatches confirm ongoing strategic security consultations in Oslo." },
-
-    { id: "osint_2", title: "Global Seismic Alert: M5.1 Pacific Basin Subduction Zone Rupture", source: "EMSC Earthquakes", category: "seismic", time_ago: "vor 8m", link: "https://www.emsc-csem.org", snippet: "Seismograph arrays confirm shallow crustal displacement at 14 km depth." },
-
-    { id: "osint_3", title: "UN ReliefWeb: Critical Logistics Corridor Established for Flood Defense", source: "UN ReliefWeb", category: "crisis", time_ago: "vor 14m", link: "https://reliefweb.int", snippet: "Emergency supply corridors deployed following river basin crest alerts." },
-
-    { id: "osint_4", title: "CISA Zero-Day Advisory: Critical Infrastructure SCADA Defense Rules", source: "Hacker News", category: "cyber", time_ago: "vor 19m", link: "https://news.ycombinator.com", snippet: "Federal cyber defense agency issues mandatory mitigation for edge routers." }
-
-  ];
-
-  return jsonResponse({ status: "ok", total: fallback.length, category: category, provider: selectedSource.name, items: fallback, articles: fallback });
+  // Zero-Fake Policy: never return hardcoded fake news headlines when RSS upstream fails
+  return jsonResponse({ status: "degraded", total: 0, category: category, provider: selectedSource.name, items: [], articles: [], error: "Live RSS upstream temporarily unreachable" }, 200, { "Cache-Control": "public, max-age=30" });
 
 }
 
 
+
+// ---------------------------------------------------------------------------
+// v4.0 HURRICANE HUNTER TRACKER (NOAA WP-3D / G-IV + USAF 53rd WRS WC-130J + NHC)
+// ---------------------------------------------------------------------------
+async function handleHurricaneHunters() {
+  const KNOWN_HUNTERS = [
+    { hex: 'a4fb4c', callsign: 'NOAA42', nickname: 'Kermit', aircraft: 'Lockheed WP-3D Orion', agency: 'NOAA Aircraft Operations Center' },
+    { hex: 'a4ff03', callsign: 'NOAA43', nickname: 'Miss Piggy', aircraft: 'Lockheed WP-3D Orion', agency: 'NOAA Aircraft Operations Center' },
+    { hex: 'a60b0f', callsign: 'NOAA49', nickname: 'Gonzo', aircraft: 'Gulfstream IV-SP', agency: 'NOAA Aircraft Operations Center' }
+  ];
+  const hexSet = new Set(KNOWN_HUNTERS.map(h => h.hex));
+  const aircraft = [];
+  const seenHex = new Set();
+
+  const adsbUrls = [
+    'https://api.adsb.lol/v2/hex/a4fb4c,a4ff03,a60b0f',
+    'https://api.adsb.lol/v2/mil'
+  ];
+  await Promise.all(adsbUrls.map(async (u) => {
+    try {
+      const res = await safeUpstreamFetch(u, { timeoutMs: 5500, cacheTtlSec: 30 });
+      if (!res.ok) return;
+      const data = await res.json();
+      const list = Array.isArray(data.ac) ? data.ac : [];
+      for (const ac of list) {
+        const hex = String(ac.hex || '').toLowerCase();
+        const flight = String(ac.flight || '').trim().toUpperCase();
+        const isNoaa = hexSet.has(hex) || /^NOAA4[239]/.test(flight);
+        const isUsafRecon = /^TEAL\d+/.test(flight) || (/^AF\d+/.test(flight) && String(ac.t || '').toUpperCase().includes('C30J'));
+        if (!isNoaa && !isUsafRecon) continue;
+        if (seenHex.has(hex)) continue;
+        const lat = Number(ac.lat);
+        const lon = Number(ac.lon);
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+        seenHex.add(hex);
+        const meta = KNOWN_HUNTERS.find(h => h.hex === hex);
+        aircraft.push({
+          hex,
+          callsign: flight || meta?.callsign || hex.toUpperCase(),
+          nickname: meta?.nickname || (isUsafRecon ? '53rd WRS Hurricane Hunter' : 'Recon Aircraft'),
+          aircraft_type: meta?.aircraft || ac.t || 'WC-130J / Recon',
+          agency: meta?.agency || (isUsafRecon ? 'USAF Reserve 53rd Weather Recon Sq.' : 'NOAA / Recon'),
+          lat,
+          lon,
+          altitude_ft: ac.alt_baro === 'ground' ? 0 : (Number(ac.alt_baro) || Number(ac.alt_geom) || null),
+          ground_speed_kt: Number(ac.gs) || null,
+          heading_deg: Number(ac.track) || null,
+          squawk: ac.squawk || null,
+          source: 'adsb.lol live'
+        });
+      }
+    } catch (_) {}
+  }));
+
+  let activeStorms = [];
+  try {
+    const nhcRes = await safeUpstreamFetch('https://www.nhc.noaa.gov/CurrentStorms.json', { timeoutMs: 5500, cacheTtlSec: 180 });
+    if (nhcRes.ok) {
+      const nhcData = await nhcRes.json();
+      const raw = Array.isArray(nhcData.activeStorms) ? nhcData.activeStorms : [];
+      activeStorms = raw.map(s => ({
+        id: s.id || s.binNumber || s.name,
+        name: s.name || 'Tropical System',
+        classification: s.classification || 'TC',
+        intensity_kt: Number(s.intensity) || null,
+        pressure_mb: Number(s.pressure) || null,
+        lat: Number(s.latitudeNumeric),
+        lon: Number(s.longitudeNumeric),
+        movement_dir: s.movementDir || null,
+        movement_speed_kt: Number(s.movementSpeed) || null,
+        last_update: s.lastUpdate || null,
+        public_advisory_url: s.publicAdvisory?.url || null
+      })).filter(s => Number.isFinite(s.lat) && Number.isFinite(s.lon));
+    }
+  } catch (_) {}
+
+  return jsonResponse({
+    status: 'ok',
+    zero_fake: true,
+    airborne_count: aircraft.length,
+    active_storm_count: activeStorms.length,
+    fleet_roster: KNOWN_HUNTERS,
+    aircraft,
+    active_storms: activeStorms,
+    updated_at: new Date().toISOString()
+  }, 200, { 'Cache-Control': 'public, max-age=45' });
+}
+
+// ---------------------------------------------------------------------------
+// v4.0 HAZCAMS & 6 VERIFIED WORLDWIDE DIRECT-FEED LIVE CAMERA PROVIDERS (ZERO-FAKE, NO WEBSITE IFRAMES)
+// Providers: AlertCalifornia (1300+), USGS VolcView/Ashcam (467+), Digitraffic Finland (809+),
+//            Singapore LTA, Austin Texas Mobility, NPS/USGS
+// ---------------------------------------------------------------------------
+async function handleHazcams(url) {
+  const query = (url.searchParams.get('query') || '').trim().toLowerCase();
+  const category = (url.searchParams.get('category') || 'all').trim().toLowerCase();
+  const limit = Math.min(120, Math.max(12, parseInt(url.searchParams.get('limit') || '60', 10) || 60));
+
+  const cams = [];
+  const tasks = [];
+
+  // 1. AlertCalifornia / HPWREN Wildfire & Hazard Cams (direct latest-frame.jpg)
+  if (category === 'all' || category === 'wildfire' || category === 'hazard') {
+    tasks.push((async () => {
+      try {
+        const r = await safeUpstreamFetch('https://cameras.alertcalifornia.org/public-camera-data/all_cameras-v3.json', { timeoutMs: 6000, cacheTtlSec: 300 });
+        if (!r.ok) return;
+        const j = await r.json();
+        const feats = Array.isArray(j.features) ? j.features : [];
+        let n = 0;
+        for (const f of feats) {
+          if (n >= 22) break;
+          const p = f.properties || {};
+          const coords = f.geometry?.coordinates;
+          if (!Array.isArray(coords) || coords.length < 2) continue;
+          const lon = Number(coords[0]), lat = Number(coords[1]);
+          const id = p.id || p.name;
+          if (!id || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+          cams.push({
+            id: `alertca_${id}`,
+            name: `${p.name || id}`,
+            region: 'California, USA',
+            category: 'wildfire',
+            feed_type: 'direct_image',
+            lat, lon,
+            image_url: `https://cameras.alertcalifornia.org/public-camera-data/${encodeURIComponent(id)}/latest-frame.jpg`,
+            provider: 'AlertCalifornia'
+          });
+          n++;
+        }
+      } catch (_) {}
+    })());
+  }
+
+  // 2. USGS VolcView / Ashcam Volcano Cams (direct image URLs from official USGS API)
+  if (category === 'all' || category === 'volcano' || category === 'hazard') {
+    tasks.push((async () => {
+      try {
+        const r = await safeUpstreamFetch('https://volcview.wr.usgs.gov/ashcam-api/webcamApi/webcams', { timeoutMs: 6000, cacheTtlSec: 300 });
+        if (!r.ok) return;
+        const j = await r.json();
+        const list = Array.isArray(j.webcams) ? j.webcams : [];
+        let n = 0;
+        for (const w of list) {
+          if (n >= 18) break;
+          const lat = Number(w.latitude), lon = Number(w.longitude);
+          const img = w.currentImageUrl || w.currentThumbImageUrl || (w.webcamCode ? `https://volcview.wr.usgs.gov/ashcam-api/imageApi/webcam/${encodeURIComponent(w.webcamCode)}/current` : '');
+          if (!img || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+          cams.push({
+            id: `usgs_${w.webcamCode || n}`,
+            name: w.webcamName || w.webcamCode || 'USGS Volcano Cam',
+            region: w.obsAbbr ? `USGS ${w.obsAbbr}` : 'US Volcanoes',
+            category: 'volcano',
+            feed_type: 'direct_image',
+            lat, lon,
+            image_url: img,
+            provider: 'USGS VolcView'
+          });
+          n++;
+        }
+      } catch (_) {}
+    })());
+  }
+
+  // 3. Fintraffic Digitraffic Finland WeatherCams (direct weathercam.digitraffic.fi JPEG)
+  if (category === 'all' || category === 'weather' || category === 'nordic') {
+    tasks.push((async () => {
+      try {
+        const r = await safeUpstreamFetch('https://tie.digitraffic.fi/api/weathercam/v1/stations', {
+          timeoutMs: 6000,
+          cacheTtlSec: 300,
+          headers: { 'Digitraffic-User': 'OmniScopeOSINT/4.0' }
+        });
+        if (!r.ok) return;
+        const j = await r.json();
+        const feats = Array.isArray(j.features) ? j.features : [];
+        let n = 0;
+        for (const f of feats) {
+          if (n >= 16) break;
+          const p = f.properties || {};
+          const coords = f.geometry?.coordinates;
+          const preset = Array.isArray(p.presets) ? p.presets[0] : null;
+          if (!preset?.id || !Array.isArray(coords) || coords.length < 2) continue;
+          const lon = Number(coords[0]), lat = Number(coords[1]);
+          if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+          cams.push({
+            id: `fi_${preset.id}`,
+            name: p.name || preset.id,
+            region: 'Finland (Nordic)',
+            category: 'weather',
+            feed_type: 'direct_image',
+            lat, lon,
+            image_url: `https://weathercam.digitraffic.fi/${encodeURIComponent(preset.id)}.jpg`,
+            provider: 'Digitraffic Finland'
+          });
+          n++;
+        }
+      } catch (_) {}
+    })());
+  }
+
+  // 4. Singapore LTA Live Traffic & Sky Cams (direct images.data.gov.sg JPEG)
+  if (category === 'all' || category === 'asia' || category === 'traffic') {
+    tasks.push((async () => {
+      try {
+        const r = await safeUpstreamFetch('https://api.data.gov.sg/v1/transport/traffic-images', { timeoutMs: 6000, cacheTtlSec: 120 });
+        if (!r.ok) return;
+        const j = await r.json();
+        const list = Array.isArray(j.items?.[0]?.cameras) ? j.items[0].cameras : [];
+        let n = 0;
+        for (const c of list) {
+          if (n >= 14) break;
+          const lat = Number(c.location?.latitude), lon = Number(c.location?.longitude);
+          if (!c.image || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+          cams.push({
+            id: `sg_${c.camera_id}`,
+            name: `Singapore LTA Cam #${c.camera_id}`,
+            region: 'Singapore',
+            category: 'asia',
+            feed_type: 'direct_image',
+            lat, lon,
+            image_url: c.image,
+            provider: 'Singapore LTA'
+          });
+          n++;
+        }
+      } catch (_) {}
+    })());
+  }
+
+  // 5. Austin Texas Mobility DOT Cams (direct cctv.austinmobility.io JPEG)
+  if (category === 'all' || category === 'traffic' || category === 'weather') {
+    tasks.push((async () => {
+      try {
+        const r = await safeUpstreamFetch('https://data.austintexas.gov/resource/b4k4-adkb.json?$limit=25', { timeoutMs: 6000, cacheTtlSec: 300 });
+        if (!r.ok) return;
+        const list = await r.json();
+        if (!Array.isArray(list)) return;
+        let n = 0;
+        for (const c of list) {
+          if (n >= 14) break;
+          const coords = c.location?.coordinates;
+          if (!c.camera_id || !Array.isArray(coords) || coords.length < 2) continue;
+          const lon = Number(coords[0]), lat = Number(coords[1]);
+          if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+          cams.push({
+            id: `atx_${c.camera_id}`,
+            name: (c.location_name || `Austin Cam ${c.camera_id}`).trim(),
+            region: 'Texas, USA',
+            category: 'traffic',
+            feed_type: 'direct_image',
+            lat, lon,
+            image_url: `https://cctv.austinmobility.io/image/${encodeURIComponent(c.camera_id)}.jpg`,
+            provider: 'Austin Texas DOT'
+          });
+          n++;
+        }
+      } catch (_) {}
+    })());
+  }
+
+  // 6. NPS Yellowstone Geyser / Hazard Direct Cam
+  if (category === 'all' || category === 'hazard') {
+    cams.push({
+      id: 'nps_yellowstone_of',
+      name: 'Yellowstone Old Faithful Geyser',
+      region: 'Wyoming, USA',
+      category: 'hazard',
+      feed_type: 'direct_image',
+      lat: 44.4605, lon: -110.8281,
+      image_url: 'https://www.nps.gov/webcams-yell/oldfaithful.jpg',
+      provider: 'NPS / USGS'
+    });
+  }
+
+  await Promise.all(tasks);
+
+  const filtered = cams.filter(c => {
+    if (category !== 'all' && c.category !== category) return false;
+    if (query && !c.name.toLowerCase().includes(query) && !c.region.toLowerCase().includes(query) && !c.provider.toLowerCase().includes(query)) return false;
+    return true;
+  }).slice(0, limit);
+
+  return jsonResponse({
+    status: 'ok',
+    zero_fake: true,
+    direct_feed_only: true,
+    count: filtered.length,
+    providers: ['AlertCalifornia', 'USGS VolcView', 'Digitraffic Finland', 'Singapore LTA', 'Austin Texas DOT', 'NPS / USGS'],
+    cameras: filtered,
+    updated_at: new Date().toISOString()
+  }, 200, { 'Cache-Control': 'public, max-age=180' });
+}
+
+// ---------------------------------------------------------------------------
+// v4.0 CLOUDFLARE TURNSTILE + HMAC SESSION + CACHED SECRET-KEY PREMIUM PROXY
+// ---------------------------------------------------------------------------
+async function hmacSign(secret, payload) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(payload));
+  return Array.from(new Uint8Array(sig)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function getCookie(request, name) {
+  const cookieHeader = request.headers.get('Cookie') || '';
+  const parts = cookieHeader.split(';');
+  for (const part of parts) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    if (part.slice(0, idx).trim() === name) return decodeURIComponent(part.slice(idx + 1).trim());
+  }
+  return null;
+}
+
+async function verifyHumanSessionCookie(request, env) {
+  const secret = env?.SESSION_SIGNING_SECRET || env?.TURNSTILE_SECRET || env?.CF_TURNSTILE_SECRET;
+  if (!secret) return false;
+  const raw = getCookie(request, 'omni_human_session');
+  if (!raw || !raw.includes('.')) return false;
+  const [expStr, sig] = raw.split('.');
+  const exp = parseInt(expStr, 10);
+  if (!Number.isFinite(exp) || Date.now() > exp) return false;
+  const expected = await hmacSign(secret, `omni_human:${expStr}`);
+  return sig === expected;
+}
+
+function getConfiguredPremiumProviders(env) {
+  const e = env || {};
+  return {
+    mapbox: Boolean(e.MAPBOX_TOKEN),
+    maptiler: Boolean(e.MAPTILER_KEY),
+    windy: Boolean(e.WINDY_API_KEY),
+    openweather: Boolean(e.OPENWEATHER_KEY),
+    aisstream: Boolean(e.AISSTREAM_API_KEY),
+    nasa_firms: Boolean(e.NASA_FIRMS_KEY)
+  };
+}
+
+async function handleTurnstileConfig(request, env) {
+  const e = env || {};
+  const siteKey = e.TURNSTILE_SITE_KEY || e.CF_TURNSTILE_SITE_KEY || '';
+  const hasSecret = Boolean(e.TURNSTILE_SECRET || e.CF_TURNSTILE_SECRET);
+  const verified = hasSecret ? await verifyHumanSessionCookie(request, e) : false;
+  return jsonResponse({
+    status: 'ok',
+    enabled: Boolean(siteKey && hasSecret),
+    siteKey: siteKey || null,
+    verified,
+    agent_api_policy: 'Public /api/* keyless endpoints require NO Turnstile; /api/premium/* requires Turnstile human session',
+    configured_providers: getConfiguredPremiumProviders(e)
+  }, 200, { 'Cache-Control': 'no-store' });
+}
+
+async function handleTurnstileVerify(request, env) {
+  const e = env || {};
+  const secret = e.TURNSTILE_SECRET || e.CF_TURNSTILE_SECRET;
+  if (!secret) {
+    return jsonResponse({ status: 'error', error: 'Turnstile secret not configured' }, 503);
+  }
+  let body = {};
+  try { body = await request.json(); } catch (_) {}
+  const token = body['cf-turnstile-response'] || body.token || '';
+  if (typeof token !== 'string' || token.length === 0 || token.length > 2048) {
+    return jsonResponse({ status: 'error', error: 'Invalid Turnstile token' }, 403);
+  }
+
+  const hostnamesRaw = e.TURNSTILE_HOSTNAMES || 'omniscope-web.pages.dev,www.omniscope-web.pages.dev,omniscope-web.fuchsdany1984.workers.dev';
+  const expectedHostnames = new Set(hostnamesRaw.split(',').map(h => h.trim().toLowerCase()).filter(Boolean));
+  const clientIp = request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For') || '';
+
+  let result;
+  try {
+    const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        secret,
+        response: token,
+        remoteip: clientIp
+      })
+    });
+    if (!r.ok) throw new Error(`siteverify ${r.status}`);
+    result = await r.json();
+  } catch (_) {
+    return jsonResponse({ status: 'error', error: 'Turnstile verification failed closed' }, 403);
+  }
+
+  const expectedAction = 'human_gate';
+  const returnedHost = String(result.hostname || '').toLowerCase();
+  if (!result.success || (result.action && result.action !== expectedAction) || !expectedHostnames.has(returnedHost)) {
+    return jsonResponse({ status: 'error', error: 'Turnstile challenge rejected', codes: result['error-codes'] || [] }, 403);
+  }
+
+  const expStr = String(Date.now() + 12 * 3600 * 1000);
+  const sig = await hmacSign(e.SESSION_SIGNING_SECRET || secret, `omni_human:${expStr}`);
+  const cookieVal = `omni_human_session=${encodeURIComponent(`${expStr}.${sig}`)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=43200`;
+
+  return new Response(JSON.stringify({
+    status: 'ok',
+    verified: true,
+    expires_at: new Date(Number(expStr)).toISOString(),
+    configured_providers: getConfiguredPremiumProviders(e)
+  }), {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store',
+      'Set-Cookie': cookieVal
+    }
+  });
+}
+
+async function handlePremiumProxy(url, request, env) {
+  const e = env || {};
+  const isHuman = await verifyHumanSessionCookie(request, e);
+  if (!isHuman) {
+    return jsonResponse({
+      status: 'forbidden',
+      error: 'Turnstile human verification required for /api/premium/*. Public Agent API (/api/*) has no access to server API-key providers.'
+    }, 403, { 'Cache-Control': 'no-store' });
+  }
+
+  const path = url.pathname.replace(/^\/api\/premium\//, '');
+  let upstreamUrl = null;
+  let cacheTtl = 300;
+  let providerName = '';
+
+  // 1. Mapbox Tiles (/api/premium/mapbox/tiles/{style}/{z}/{x}/{y})
+  const mbMatch = path.match(/^mapbox\/tiles\/([a-z0-9_-]+)\/(\d+)\/(\d+)\/(\d+)$/i);
+  if (mbMatch) {
+    providerName = 'mapbox';
+    if (!e.MAPBOX_TOKEN) return jsonResponse({ status: 'unconfigured', provider: providerName }, 503);
+    const [, style, z, x, y] = mbMatch;
+    const styleMap = { dark: 'dark-v11', satellite: 'satellite-streets-v12', streets: 'streets-v12', outdoors: 'outdoors-v12' };
+    const mbStyle = styleMap[style] || 'dark-v11';
+    upstreamUrl = `https://api.mapbox.com/styles/v1/mapbox/${mbStyle}/tiles/256/${z}/${x}/${y}@2x?access_token=${encodeURIComponent(e.MAPBOX_TOKEN)}`;
+    cacheTtl = 86400;
+  }
+
+  // 2. MapTiler Tiles (/api/premium/maptiler/tiles/{style}/{z}/{x}/{y})
+  const mtMatch = path.match(/^maptiler\/tiles\/([a-z0-9_-]+)\/(\d+)\/(\d+)\/(\d+)$/i);
+  if (mtMatch) {
+    providerName = 'maptiler';
+    if (!e.MAPTILER_KEY) return jsonResponse({ status: 'unconfigured', provider: providerName }, 503);
+    const [, style, z, x, y] = mtMatch;
+    const styleMap = { streets: 'streets-v2', satellite: 'hybrid', topo: 'topo-v2', dark: 'dataviz-dark' };
+    const mtStyle = styleMap[style] || 'streets-v2';
+    upstreamUrl = `https://api.maptiler.com/maps/${mtStyle}/256/${z}/${x}/${y}.png?key=${encodeURIComponent(e.MAPTILER_KEY)}`;
+    cacheTtl = 86400;
+  }
+
+  // 3. Windy Webcams v3 (/api/premium/windy/webcams?lat=&lon=&radius=)
+  if (path === 'windy/webcams') {
+    providerName = 'windy';
+    if (!e.WINDY_API_KEY) return jsonResponse({ status: 'unconfigured', provider: providerName }, 503);
+    const lat = Number(url.searchParams.get('lat') || 50.11);
+    const lon = Number(url.searchParams.get('lon') || 8.68);
+    const radius = Math.min(250, Math.max(10, parseInt(url.searchParams.get('radius') || '100', 10) || 100));
+    const r = await fetch(`https://api.windy.com/webcams/api/v3/webcams?nearby=${lat.toFixed(3)},${lon.toFixed(3)},${radius}&limit=25&include=images,location,player`, {
+      headers: { 'x-windy-api-key': e.WINDY_API_KEY },
+      cf: { cacheEverything: true, cacheTtl: 600 }
+    });
+    const txt = await r.text();
+    return new Response(txt, { status: r.status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, max-age=600' } });
+  }
+
+  // 4. OpenWeatherMap Current (/api/premium/openweather/current?lat=&lon=)
+  if (path === 'openweather/current') {
+    providerName = 'openweather';
+    if (!e.OPENWEATHER_KEY) return jsonResponse({ status: 'unconfigured', provider: providerName }, 503);
+    const lat = Number(url.searchParams.get('lat') || 50.11);
+    const lon = Number(url.searchParams.get('lon') || 8.68);
+    upstreamUrl = `https://api.openweathermap.org/data/2.5/weather?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}&units=metric&appid=${encodeURIComponent(e.OPENWEATHER_KEY)}`;
+    cacheTtl = 300;
+  }
+
+  // 5. NASA FIRMS Active Fires (/api/premium/firms/active?area=&days=)
+  if (path === 'firms/active') {
+    providerName = 'nasa_firms';
+    if (!e.NASA_FIRMS_KEY) return jsonResponse({ status: 'unconfigured', provider: providerName }, 503);
+    const area = (url.searchParams.get('area') || 'world').replace(/[^a-z0-9.,-]/gi, '');
+    const days = Math.min(5, Math.max(1, parseInt(url.searchParams.get('days') || '1', 10) || 1));
+    upstreamUrl = `https://firms.modaps.eosdis.nasa.gov/api/area/csv/${encodeURIComponent(e.NASA_FIRMS_KEY)}/VIIRS_SNPP_NRT/${area}/${days}`;
+    cacheTtl = 900;
+  }
+
+  // 6. AISStream status (/api/premium/aisstream/status)
+  if (path === 'aisstream/status') {
+    return jsonResponse({ status: 'ok', provider: 'aisstream', configured: Boolean(e.AISSTREAM_API_KEY) }, 200, { 'Cache-Control': 'private, max-age=60' });
+  }
+
+  if (!upstreamUrl) {
+    return jsonResponse({ status: 'error', error: 'Unknown premium proxy route' }, 404);
+  }
+
+  const upstream = await fetch(upstreamUrl, { cf: { cacheEverything: true, cacheTtl } });
+  const contentType = upstream.headers.get('Content-Type') || 'application/octet-stream';
+  return new Response(upstream.body, {
+    status: upstream.status,
+    headers: {
+      'Content-Type': contentType,
+      'Cache-Control': `private, max-age=${cacheTtl}`,
+      'X-Omni-Proxy': providerName
+    }
+  });
+}
 
 // ---------------------------------------------------------------------------
 
@@ -6731,6 +7239,27 @@ const PRIMARY_US_STATIONS = [
 
       if (url.pathname === "/api/weather/lsr") {
         return handleIemLsr(url);
+      }
+
+      if (url.pathname === "/api/weather/hurricane-hunters") {
+        return handleHurricaneHunters();
+      }
+
+      if (url.pathname === "/api/webcams/hazcams") {
+        return handleHazcams(url);
+      }
+
+      // v4.0 Cloudflare Turnstile Human Verification (Web UI only; Public Agent API stays open & keyless)
+      if (url.pathname === "/api/auth/turnstile/config") {
+        return handleTurnstileConfig(request, env);
+      }
+      if (url.pathname === "/api/auth/turnstile/verify" && request.method === "POST") {
+        return handleTurnstileVerify(request, env);
+      }
+
+      // v4.0 Secret-API-Key Cached Edge Proxy (Strictly requires verified Turnstile Human Session; blocked for bots/agents)
+      if (url.pathname.startsWith("/api/premium/")) {
+        return handlePremiumProxy(url, request, env);
       }
 
       if (url.pathname === "/api/aviation/military") {
