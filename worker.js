@@ -4717,6 +4717,7 @@ function getConfiguredPremiumProviders(env) {
     mapbox: Boolean(cleanSecret(e.MAPBOX_TOKEN)),
     maptiler: Boolean(cleanSecret(e.MAPTILER_KEY)),
     windy: Boolean(cleanSecret(e.WINDY_API_KEY)),
+    windy_point: Boolean(cleanSecret(e.WINDY_POINT_API_KEY)),
     openweather: Boolean(cleanSecret(e.OPENWEATHER_KEY)),
     aisstream: Boolean(cleanSecret(e.AISSTREAM_API_KEY)),
     nasa_firms: Boolean(cleanSecret(e.NASA_FIRMS_KEY))
@@ -4839,16 +4840,41 @@ async function handlePremiumProxy(url, request, env) {
   // 3. Windy Webcams v3 (/api/premium/windy/webcams?lat=&lon=&radius=)
   if (path === 'windy/webcams') {
     providerName = 'windy';
-    if (!e.WINDY_API_KEY) return jsonResponse({ status: 'unconfigured', provider: providerName }, 503);
+    const wKey = cleanSecret(e.WINDY_API_KEY);
+    if (!wKey) return jsonResponse({ status: 'unconfigured', provider: providerName }, 503);
     const lat = Number(url.searchParams.get('lat') || 50.11);
     const lon = Number(url.searchParams.get('lon') || 8.68);
     const radius = Math.min(250, Math.max(10, parseInt(url.searchParams.get('radius') || '100', 10) || 100));
     const r = await fetch(`https://api.windy.com/webcams/api/v3/webcams?nearby=${lat.toFixed(3)},${lon.toFixed(3)},${radius}&limit=25&include=images,location,player`, {
-      headers: { 'x-windy-api-key': e.WINDY_API_KEY },
+      headers: { 'x-windy-api-key': wKey },
       cf: { cacheEverything: true, cacheTtl: 600 }
     });
     const txt = await r.text();
     return new Response(txt, { status: r.status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, max-age=600' } });
+  }
+
+  // 3b. Windy Point Forecast v2 (/api/premium/windy/point-forecast?lat=&lon=&model=gfs)
+  if (path === 'windy/point-forecast') {
+    providerName = 'windy_point';
+    const wpKey = cleanSecret(e.WINDY_POINT_API_KEY);
+    if (!wpKey) return jsonResponse({ status: 'unconfigured', provider: providerName }, 503);
+    const lat = Number(url.searchParams.get('lat') || 50.11);
+    const lon = Number(url.searchParams.get('lon') || 8.68);
+    const model = (url.searchParams.get('model') || 'gfs').replace(/[^a-z0-9_-]/gi, '');
+    const r = await fetch('https://api.windy.com/api/point-forecast/v2', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        lat: Number(lat.toFixed(3)),
+        lon: Number(lon.toFixed(3)),
+        model,
+        parameters: ['temp', 'dewpoint', 'wind', 'windGust', 'cape', 'precip', 'pressure'],
+        levels: ['surface'],
+        key: wpKey
+      })
+    });
+    const txt = await r.text();
+    return new Response(txt, { status: r.status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, max-age=300' } });
   }
 
   // 4. OpenWeatherMap Current (/api/premium/openweather/current?lat=&lon=)
