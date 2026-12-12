@@ -59,7 +59,7 @@
                     <div style="font-size:0.7rem;color:#06b6d4;font-weight:800;letter-spacing:1px;">OMNISCOPE // CLOUDFLARE ANTI-BOT SCHUTZ</div>
                     <h3 style="margin:6px 0 8px 0;font-size:1.05rem;color:#f8fafc;">🛡️ Bestätige, dass du kein Bot bist</h3>
                     <p style="font-size:0.74rem;color:#94a3b8;line-height:1.45;margin:0 0 14px 0;">
-                        Einmalige Prüfung pro Session schaltet alle gecachten Premium-Provider (Mapbox, MapTiler, Windy, OpenWeather, NASA FIRMS) über unseren Edge-Proxy frei. Die offene Agent-API bleibt davon unberührt.
+                        Einmalige Prüfung pro Session schaltet alle gecachten Premium-Provider (MapTiler, Windy, OpenWeather, NASA FIRMS, AISStream) über unseren Edge-Proxy frei. Die offene Agent-API bleibt davon unberührt.
                     </p>
                     <div id="omni-turnstile-widget-box" style="display:flex;justify-content:center;min-height:68px;margin-bottom:12px;"></div>
                     <div id="omni-turnstile-status" style="font-size:0.72rem;color:#38bdf8;min-height:18px;margin-bottom:10px;"></div>
@@ -100,6 +100,7 @@
                             STATE.configuredProviders = data.configured_providers || STATE.configuredProviders;
                             if (statusEl) statusEl.textContent = '✅ Verifiziert! Premium-Proxy freigeschaltet.';
                             updateStatusPill();
+                            window.dispatchEvent(new CustomEvent('omni:turnstile-verified', { detail: data }));
                             setTimeout(() => { overlay.style.display = 'none'; }, 450);
                         } else {
                             if (statusEl) statusEl.textContent = '❌ Verifizierung abgelehnt. Bitte erneut versuchen.';

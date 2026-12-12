@@ -1,7 +1,7 @@
 /**
  * CYBER-SPECTRE-NEXUS: Master Operations Tactical Map & Multi-Monitor Engine
  * Integrates:
- * - Mapbox Satellite & Dark layers with authentic token
+ * - MapTiler HD Streets, Satellite Hybrid, Topo & Dark layers via cached Edge Proxy
  * - RainViewer Live Doppler Radar loops
  * - OpenSky ADS-B live commercial flight tracking
  * - NASA FIRMS active wildfire hotspots from live satellite telemetry
@@ -10,7 +10,7 @@
  * - Proximity camera lock updating Monitor 2
  */
 
-const MAPBOX_TOKEN = "";
+// MapTiler server-side Edge Proxy replaces legacy client-side Mapbox token
 
 // Use window.resolveCountry defined in player.js
 const getCountryLabel = (lat, lon, fb = '') => (window.resolveCountry ? window.resolveCountry(lat, lon, fb) : (fb || 'International'));
@@ -1464,17 +1464,32 @@ class OperationsMap {
             maxNativeZoom: 19, maxZoom: 19, attribution: 'OpenStreetMap'
         });
 
-        // Keyless fallback aliases if Mapbox/MapTiler keys are absent (prevents 401/404 black map!)
-        this.baseLayers['mapbox-dark'] = MAPBOX_TOKEN
-            ? L.tileLayer(`https://api.mapbox.com/styles/v1/mapbox/dark-v11/tiles/{z}/{x}/{y}?access_token=${MAPBOX_TOKEN}`, { tileSize: 512, zoomOffset: -1, maxZoom: 18, attribution: 'Mapbox Dark' })
-            : this.baseLayers['carto-dark'];
-        this.baseLayers['mapbox-sat'] = MAPBOX_TOKEN
-            ? L.tileLayer(`https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12/tiles/{z}/{x}/{y}?access_token=${MAPBOX_TOKEN}`, { tileSize: 512, zoomOffset: -1, maxZoom: 18, attribution: 'Mapbox Satellite' })
-            : this.baseLayers['esri-hybrid'];
-        this.baseLayers['maptiler-streets'] = this.baseLayers['osm-standard'];
-        this.baseLayers['maptiler-sat'] = this.baseLayers['esri-sat'];
-        this.baseLayers['maptiler-topo'] = this.baseLayers['esri-topo'];
-        this.baseLayers['maptiler-dark'] = this.baseLayers['carto-dark'];
+        // MapTiler Cached Edge-Proxy Layers (auto-falls back to keyless tiles until Turnstile + MAPTILER_KEY are active so map is NEVER black!)
+        const createMapTilerLayer = (style, fallbackUrl, attr) => {
+            const premiumUrl = `/api/premium/maptiler/tiles/${style}/{z}/{x}/{y}`;
+            const layer = L.tileLayer(premiumUrl, { maxNativeZoom: 19, maxZoom: 19, attribution: attr });
+            layer._premiumUrl = premiumUrl;
+            layer._fallbackUrl = fallbackUrl;
+            let errs = 0;
+            layer.on('tileerror', () => {
+                errs++;
+                if (errs >= 3 && layer._url === premiumUrl) {
+                    layer.setUrl(fallbackUrl);
+                }
+            });
+            return layer;
+        };
+        this.baseLayers['maptiler-streets'] = createMapTilerLayer('streets', 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', 'MapTiler Streets');
+        this.baseLayers['maptiler-sat'] = createMapTilerLayer('satellite', 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', 'MapTiler Satellite Hybrid');
+        this.baseLayers['maptiler-topo'] = createMapTilerLayer('topo', 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', 'MapTiler Outdoor Topo');
+        this.baseLayers['maptiler-dark'] = createMapTilerLayer('dark', 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', 'MapTiler Dark Dataviz');
+
+        window.addEventListener('omni:turnstile-verified', () => {
+            ['maptiler-streets', 'maptiler-sat', 'maptiler-topo', 'maptiler-dark'].forEach(k => {
+                const l = this.baseLayers[k];
+                if (l && l._premiumUrl && l._url !== l._premiumUrl) l.setUrl(l._premiumUrl);
+            });
+        });
 
         // 10. Keyless Google Maps Providers (Traffic, Hybrid, Roads, Satellite) with auto fallback to ESRI Hybrid
         const bindGoogleBaseFallback = (layer, name) => {

@@ -4714,7 +4714,6 @@ async function verifyHumanSessionCookie(request, env) {
 function getConfiguredPremiumProviders(env) {
   const e = env || {};
   return {
-    mapbox: Boolean(cleanSecret(e.MAPBOX_TOKEN)),
     maptiler: Boolean(cleanSecret(e.MAPTILER_KEY)),
     windy: Boolean(cleanSecret(e.WINDY_API_KEY)),
     windy_point: Boolean(cleanSecret(e.WINDY_POINT_API_KEY)),
@@ -4813,27 +4812,16 @@ async function handlePremiumProxy(url, request, env) {
   let cacheTtl = 300;
   let providerName = '';
 
-  // 1. Mapbox Tiles (/api/premium/mapbox/tiles/{style}/{z}/{x}/{y})
-  const mbMatch = path.match(/^mapbox\/tiles\/([a-z0-9_-]+)\/(\d+)\/(\d+)\/(\d+)$/i);
-  if (mbMatch) {
-    providerName = 'mapbox';
-    if (!e.MAPBOX_TOKEN) return jsonResponse({ status: 'unconfigured', provider: providerName }, 503);
-    const [, style, z, x, y] = mbMatch;
-    const styleMap = { dark: 'dark-v11', satellite: 'satellite-streets-v12', streets: 'streets-v12', outdoors: 'outdoors-v12' };
-    const mbStyle = styleMap[style] || 'dark-v11';
-    upstreamUrl = `https://api.mapbox.com/styles/v1/mapbox/${mbStyle}/tiles/256/${z}/${x}/${y}@2x?access_token=${encodeURIComponent(e.MAPBOX_TOKEN)}`;
-    cacheTtl = 86400;
-  }
-
-  // 2. MapTiler Tiles (/api/premium/maptiler/tiles/{style}/{z}/{x}/{y})
+  // 1. MapTiler Tiles (/api/premium/maptiler/tiles/{style}/{z}/{x}/{y})
   const mtMatch = path.match(/^maptiler\/tiles\/([a-z0-9_-]+)\/(\d+)\/(\d+)\/(\d+)$/i);
   if (mtMatch) {
     providerName = 'maptiler';
-    if (!e.MAPTILER_KEY) return jsonResponse({ status: 'unconfigured', provider: providerName }, 503);
+    const mtKey = cleanSecret(e.MAPTILER_KEY);
+    if (!mtKey) return jsonResponse({ status: 'unconfigured', provider: providerName }, 503);
     const [, style, z, x, y] = mtMatch;
     const styleMap = { streets: 'streets-v2', satellite: 'hybrid', topo: 'topo-v2', dark: 'dataviz-dark' };
     const mtStyle = styleMap[style] || 'streets-v2';
-    upstreamUrl = `https://api.maptiler.com/maps/${mtStyle}/256/${z}/${x}/${y}.png?key=${encodeURIComponent(e.MAPTILER_KEY)}`;
+    upstreamUrl = `https://api.maptiler.com/maps/${mtStyle}/256/${z}/${x}/${y}.png?key=${encodeURIComponent(mtKey)}`;
     cacheTtl = 86400;
   }
 
@@ -4880,26 +4868,28 @@ async function handlePremiumProxy(url, request, env) {
   // 4. OpenWeatherMap Current (/api/premium/openweather/current?lat=&lon=)
   if (path === 'openweather/current') {
     providerName = 'openweather';
-    if (!e.OPENWEATHER_KEY) return jsonResponse({ status: 'unconfigured', provider: providerName }, 503);
+    const owKey = cleanSecret(e.OPENWEATHER_KEY);
+    if (!owKey) return jsonResponse({ status: 'unconfigured', provider: providerName }, 503);
     const lat = Number(url.searchParams.get('lat') || 50.11);
     const lon = Number(url.searchParams.get('lon') || 8.68);
-    upstreamUrl = `https://api.openweathermap.org/data/2.5/weather?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}&units=metric&appid=${encodeURIComponent(e.OPENWEATHER_KEY)}`;
+    upstreamUrl = `https://api.openweathermap.org/data/2.5/weather?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}&units=metric&appid=${encodeURIComponent(owKey)}`;
     cacheTtl = 300;
   }
 
   // 5. NASA FIRMS Active Fires (/api/premium/firms/active?area=&days=)
   if (path === 'firms/active') {
     providerName = 'nasa_firms';
-    if (!e.NASA_FIRMS_KEY) return jsonResponse({ status: 'unconfigured', provider: providerName }, 503);
+    const nfKey = cleanSecret(e.NASA_FIRMS_KEY);
+    if (!nfKey) return jsonResponse({ status: 'unconfigured', provider: providerName }, 503);
     const area = (url.searchParams.get('area') || 'world').replace(/[^a-z0-9.,-]/gi, '');
     const days = Math.min(5, Math.max(1, parseInt(url.searchParams.get('days') || '1', 10) || 1));
-    upstreamUrl = `https://firms.modaps.eosdis.nasa.gov/api/area/csv/${encodeURIComponent(e.NASA_FIRMS_KEY)}/VIIRS_SNPP_NRT/${area}/${days}`;
+    upstreamUrl = `https://firms.modaps.eosdis.nasa.gov/api/area/csv/${encodeURIComponent(nfKey)}/VIIRS_SNPP_NRT/${area}/${days}`;
     cacheTtl = 900;
   }
 
   // 6. AISStream status (/api/premium/aisstream/status)
   if (path === 'aisstream/status') {
-    return jsonResponse({ status: 'ok', provider: 'aisstream', configured: Boolean(e.AISSTREAM_API_KEY) }, 200, { 'Cache-Control': 'private, max-age=60' });
+    return jsonResponse({ status: 'ok', provider: 'aisstream', configured: Boolean(cleanSecret(e.AISSTREAM_API_KEY)) }, 200, { 'Cache-Control': 'private, max-age=60' });
   }
 
   if (!upstreamUrl) {
