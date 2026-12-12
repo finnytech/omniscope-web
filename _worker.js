@@ -3340,37 +3340,23 @@ async function handleSafecast(url) {
 
 
 async function handleBalticAis(url) {
-
   try {
-
-    const res = await fetch("https://meri.digitraffic.fi/api/ais/v1/locations", {
-
+    const fromMs = Date.now() - 20 * 60 * 1000;
+    const res = await fetch(`https://meri.digitraffic.fi/api/ais/v1/locations?from=${fromMs}`, {
       headers: {
-
-        "User-Agent": "OmniScope-OSINT/2.1",
-
+        "Digitraffic-User": "OmniScopeOSINT/4.1",
+        "User-Agent": "OmniScopeOSINT/4.1",
         "Accept": "application/json",
-
         "Accept-Encoding": "gzip"
-
       },
-
       cf: { cacheTtl: 60, cacheEverything: true }
-
     });
-
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-
     const data = await res.json();
-
     return jsonResponse(data, 200, { "Cache-Control": "public, max-age=60" });
-
   } catch (err) {
-
-    return jsonResponse({ status: "ok", features: [], message: `Baltic AIS feed error: ${err.message}` }, 200);
-
+    return jsonResponse({ status: "degraded", features: [], message: `Digitraffic Marine AIS error: ${err.message}` }, 200);
   }
-
 }
 
 
@@ -4718,7 +4704,6 @@ function getConfiguredPremiumProviders(env) {
     windy: Boolean(cleanSecret(e.WINDY_API_KEY)),
     windy_point: Boolean(cleanSecret(e.WINDY_POINT_API_KEY)),
     openweather: Boolean(cleanSecret(e.OPENWEATHER_KEY)),
-    aisstream: Boolean(cleanSecret(e.AISSTREAM_API_KEY)),
     nasa_firms: Boolean(cleanSecret(e.NASA_FIRMS_KEY))
   };
 }
@@ -4887,11 +4872,6 @@ async function handlePremiumProxy(url, request, env) {
     cacheTtl = 900;
   }
 
-  // 6. AISStream status (/api/premium/aisstream/status)
-  if (path === 'aisstream/status') {
-    return jsonResponse({ status: 'ok', provider: 'aisstream', configured: Boolean(cleanSecret(e.AISSTREAM_API_KEY)) }, 200, { 'Cache-Control': 'private, max-age=60' });
-  }
-
   if (!upstreamUrl) {
     return jsonResponse({ status: 'error', error: 'Unknown premium proxy route' }, 404);
   }
@@ -4994,103 +4974,56 @@ async function handleTelemetryEvents(url) {
 // ---------------------------------------------------------------------------
 
 async function handleTelemetryVessels(url) {
-
   try {
-
-    const res = await fetch("https://meri.digitraffic.fi/api/ais/v1/locations", {
-
+    const fromMs = Date.now() - 20 * 60 * 1000;
+    const res = await fetch(`https://meri.digitraffic.fi/api/ais/v1/locations?from=${fromMs}`, {
       headers: {
-
-        "User-Agent": "OmniScope-OSINT/2.1",
-
+        "Digitraffic-User": "OmniScopeOSINT/4.1",
+        "User-Agent": "OmniScopeOSINT/4.1",
         "Accept": "application/json",
-
         "Accept-Encoding": "gzip"
-
       },
-
       cf: { cacheTtl: 60, cacheEverything: true }
-
     });
-
     if (res.ok) {
-
       const data = await res.json();
-
-      const features = data.features || [];
-
-      const vessels = features.slice(0, 120).map(f => {
-
+      const features = Array.isArray(data.features) ? data.features : [];
+      const vessels = features.slice(0, 220).map(f => {
         const coords = f.geometry ? f.geometry.coordinates : [0, 0];
-
         const props = f.properties || {};
-
+        const mmsi = f.mmsi || props.mmsi;
         return {
-
-          mmsi: f.mmsi || props.mmsi,
-
-          name: props.name || `VESSEL ${f.mmsi || props.mmsi}`,
-
-          ship_type: props.shipType || "Cargo / Tanker",
-
-          destination: props.destination || "BALTIC SEA TRANSIT",
-
+          mmsi,
+          name: props.name || `MMSI ${mmsi}`,
+          ship_type: props.shipType || "AIS Vessel",
+          destination: props.destination || "LIVE AIS",
           latitude: coords[1],
-
           longitude: coords[0],
-
-          speed_kts: props.sog !== undefined ? props.sog : 12.4,
-
-          heading: props.cog !== undefined ? props.cog : 180,
-
-          course_deg: props.cog !== undefined ? props.cog : 180
-
+          speed_kts: props.sog !== undefined ? props.sog : 0,
+          heading: props.heading !== undefined && props.heading < 360 ? props.heading : (props.cog || 0),
+          course_deg: props.cog !== undefined ? props.cog : 0
         };
-
-      }).filter(v => v.latitude && v.longitude && (v.latitude < 61.2 || v.longitude < 26.5 || v.longitude > 30.5));
-
-
+      }).filter(v => Number.isFinite(v.latitude) && Number.isFinite(v.longitude));
 
       return jsonResponse({
-
         status: "ok",
-
+        zero_fake: true,
+        source: "Fintraffic Digitraffic Marine AIS (Keyless Live)",
         count: vessels.length,
-
-        vessels: vessels,
-
-        features: features
-
+        vessels,
+        features: features.slice(0, 220)
       }, 200, { "Cache-Control": "public, max-age=30" });
-
     }
-
-  } catch (err) {}
-
-
+  } catch (_) {}
 
   return jsonResponse({
-
-    status: "ok",
-
-    count: 10,
-
-    vessels: [
-
-      { mmsi: 230985000, name: "FINLANDIA", ship_type: "Passenger Ferry", destination: "HELSINKI", latitude: 59.85, longitude: 24.80, speed_kts: 18.5, heading: 24 },
-
-      { mmsi: 211281720, name: "BALTIC EXPLORER", ship_type: "Cargo Vessel", destination: "TALLINN", latitude: 59.50, longitude: 24.65, speed_kts: 14.2, heading: 92 },
-
-      { mmsi: 244780000, name: "NORDIC POLARIS", ship_type: "Chemical Tanker", destination: "KOTKA", latitude: 60.10, longitude: 26.90, speed_kts: 11.0, heading: 68 },
-
-      { mmsi: 255805570, name: "SEACARRIER VII", ship_type: "Container Ship", destination: "KLAIPEDA", latitude: 55.70, longitude: 21.10, speed_kts: 16.8, heading: 185 },
-
-      { mmsi: 219018447, name: "DANISH STRAIT PILOT", ship_type: "Pilot Vessel", destination: "STOREBAELT", latitude: 55.35, longitude: 11.02, speed_kts: 9.5, heading: 340 }
-
-    ]
-
-  });
-
+    status: "degraded",
+    zero_fake: true,
+    source: "Digitraffic Marine AIS Unavailable",
+    count: 0,
+    vessels: [],
+    features: []
+  }, 200, { "Cache-Control": "public, max-age=30" });
 }
 
 
