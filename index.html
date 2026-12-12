@@ -159,7 +159,7 @@
     <link rel="apple-touch-icon" sizes="192x192" href="assets/icon-192.png?v=3.0.1" />
     <!-- Leaflet CSS -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <link rel="stylesheet" href="css/cyberpunk.css?v=4.0.0" />
+    <link rel="stylesheet" href="css/cyberpunk.css?v=4.1.0" />
 </head>
 <body>
     <!-- Top Operations Header -->
@@ -2401,14 +2401,15 @@
 
     <script src="js/audio.js?v=3.0.1"></script>
     <script src="js/ram_cleaner.js?v=3.0.1"></script>
-    <script src="js/svg_node_icons.js?v=4.0.0"></script>
+    <script src="js/svg_node_icons.js?v=4.1.0"></script>
     <script src="js/player.js?v=4.0.0"></script>
     <script src="js/globe.js?v=3.0.1"></script>
-    <script src="js/map.js?v=4.0.0"></script>
+    <script src="js/map.js?v=4.1.0"></script>
     <script src="js/tornado_detector.js?v=3.0.6"></script>
     <script src="js/animal_tracker.js?v=3.0.2"></script>
-    <script src="js/hurricane_hunter.js?v=4.0.0"></script>
-    <script src="js/monitor_focus.js?v=4.0.0"></script>
+    <script src="js/hurricane_hunter.js?v=4.1.0"></script>
+    <script src="js/ui_fx.js?v=4.1.0"></script>
+    <script src="js/monitor_focus.js?v=4.1.0"></script>
     <script src="js/turnstile_gate.js?v=4.0.0"></script>
     <script src="js/i18n.js?v=3.0.1"></script>
     <script src="js/settings.js?v=3.0.1"></script>
@@ -2435,6 +2436,18 @@
 
             <!-- Modal Body -->
             <div style="padding:16px;overflow-y:auto;display:flex;flex-direction:column;gap:14px;">
+                <!-- Fancy UI Animations Toggle -->
+                <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;background:#050b16;border:1px solid #06b6d4;padding:10px 14px;border-radius:6px;">
+                    <div>
+                        <div style="font-size:0.78rem;color:#67e8f9;font-weight:800;">✨ FANCY UI ANIMATIONEN (HUD-SWEEP, TARGET-LOCK &amp; TELEMETRIE-MESH)</div>
+                        <div style="font-size:0.68rem;color:#94a3b8;">Aktiviert die animierte Telemetrie-Oberfläche und den Target-Lock-Sweep beim Anvisieren. Ausschalten spart GPU/Akku.</div>
+                    </div>
+                    <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:800;font-size:0.76rem;color:#f8fafc;">
+                        <input id="cfg-ui-fancy-fx" type="checkbox" checked style="width:18px;height:18px;accent-color:#06b6d4;cursor:pointer;">
+                        <span>AKTIV</span>
+                    </label>
+                </div>
+
                 <!-- Active Language Pill & Filter -->
                 <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;background:#030712;border:1px solid #1e293b;padding:10px 14px;border-radius:6px;">
                     <div style="display:flex;align-items:center;gap:8px;">

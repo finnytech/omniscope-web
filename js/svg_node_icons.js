@@ -21,7 +21,11 @@
         seismic: '<path d="M2 12h4l2-6 3 12 3-9 2 3h6" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
         aircraft: '<path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z" fill="currentColor"/>',
         vessel: '<path d="M4 15l8-3 8 3-2 4H6l-2-4zm4-4V7h8v4" fill="currentColor"/>',
-        radiation: '<circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 4a8 8 0 0 1 6.9 4l-3.4 2a4 4 0 0 0-7 0L5.1 8A8 8 0 0 1 12 4zm0 16a8 8 0 0 1-6.9-4l3.4-2a4 4 0 0 0 7 0l3.4 2A8 8 0 0 1 12 20z" fill="currentColor"/>'
+        radiation: '<circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 4a8 8 0 0 1 6.9 4l-3.4 2a4 4 0 0 0-7 0L5.1 8A8 8 0 0 1 12 4zm0 16a8 8 0 0 1-6.9-4l3.4-2a4 4 0 0 0 7 0l3.4 2A8 8 0 0 1 12 20z" fill="currentColor"/>',
+        tor: '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/>',
+        space_dish: '<path d="M4 16a8 8 0 0 1 11.3-11.3L9.7 10.3l5.6 5.6A8 8 0 0 1 4 16z" fill="currentColor"/><path d="M13 11l6-6M16 5h3v3M8 20h8" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/>',
+        energy: '<path d="M13 2L5 13h6l-1 9 9-12h-6l0-8z" fill="currentColor"/>',
+        geomag: '<path d="M6 4v9a6 6 0 0 0 12 0V4h-3v9a3 3 0 0 1-6 0V4H6z" fill="currentColor"/><rect x="6" y="3" width="3" height="3" fill="#fff"/><rect x="15" y="3" width="3" height="3" fill="#fff"/>'
     };
 
     function createSvgMarkerIcon(kind = 'webcam', opts = {}) {
@@ -48,8 +52,15 @@
         });
     }
 
+    function createSvgMarker(latlng, kind, opts = {}) {
+        const m = L.marker(latlng, { icon: createSvgMarkerIcon(kind, opts), interactive: opts.interactive !== false });
+        if (typeof m.setStyle !== 'function') m.setStyle = () => m;
+        return m;
+    }
+
     window.OmniSvgIcons = {
         SVG_PATHS,
-        create: createSvgMarkerIcon
+        create: createSvgMarkerIcon,
+        marker: createSvgMarker
     };
 })();

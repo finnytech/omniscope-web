@@ -220,22 +220,35 @@
             }
 
             const gridEl = document.getElementById('hh-hazcam-grid');
-            if (!gridEl) return;
-            gridEl.innerHTML = cams.slice(0, 24).map(c => `
-                <div style="background:#090f1d;border:1px solid #1e293b;border-radius:4px;overflow:hidden;cursor:pointer;" onclick="window.OmniHurricaneHunter?.openDirectFeed('${esc(c.id)}')">
-                    <img src="${esc(c.image_url)}" loading="lazy" alt="${esc(c.name)}" style="width:100%;height:88px;object-fit:cover;display:block;background:#020617;" onerror="this.style.opacity='0.25'"/>
-                    <div style="padding:4px 6px;">
-                        <div style="color:#f8fafc;font-weight:700;font-size:0.65rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(c.name)}</div>
-                        <div style="color:#94a3b8;font-size:0.6rem;">${esc(c.provider)} · Direkt-Feed</div>
+            if (gridEl) {
+                gridEl.innerHTML = cams.slice(0, 24).map(c => `
+                    <div style="background:#090f1d;border:1px solid #1e293b;border-radius:4px;overflow:hidden;cursor:pointer;" onclick="window.OmniHurricaneHunter?.openDirectFeed('${esc(c.id)}')">
+                        <img src="${esc(c.image_url)}" loading="lazy" alt="${esc(c.name)}" style="width:100%;height:88px;object-fit:cover;display:block;background:#020617;" onerror="this.style.opacity='0.25'"/>
+                        <div style="padding:4px 6px;">
+                            <div style="color:#f8fafc;font-weight:700;font-size:0.65rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(c.name)}</div>
+                            <div style="color:#94a3b8;font-size:0.6rem;">${esc(c.provider)} · Direkt-Feed</div>
+                        </div>
                     </div>
-                </div>
-            `).join('');
+                `).join('');
+            }
+
+            // Replace any website-iframe Panomax view in MON-02 with a clean direct live feed once on startup
+            if (!this._didAutoDirectFeed && cams.length) {
+                const player = document.getElementById('cam-player');
+                const hasIframe = player && player.querySelector('iframe[src*="panomax"], iframe[src*="roundshot"]');
+                const isEmpty = player && !player.querySelector('video, img');
+                if (hasIframe || isEmpty) {
+                    this._didAutoDirectFeed = true;
+                    const preferred = cams.find(c => c.category === 'volcano' || c.category === 'wildfire') || cams[0];
+                    if (preferred) this.openDirectFeed(preferred.id, false);
+                }
+            }
         }
 
-        openDirectFeed(camId) {
+        openDirectFeed(camId, panMap = true) {
             const cam = this.lastHazcams.find(x => x.id === camId);
             if (!cam) return;
-            if (this.mc?.map) this.mc.map.setView([cam.lat, cam.lon], 10);
+            if (panMap && this.mc?.map) this.mc.map.setView([cam.lat, cam.lon], 10);
             const player = document.getElementById('cam-player');
             if (!player) return;
             const titleEl = document.getElementById('cam-active-title');

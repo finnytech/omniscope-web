@@ -5922,3 +5922,159 @@ body.omni-single-monitor-mode .monitor-card.omni-targeted-monitor #map {
     height: 100% !important;
     min-height: calc(100vh - 110px) !important;
 }
+
+
+/* ============================================================================
+   v4.1 ANTI-STRETCH FULL-VIEW LAYOUT, MON-02 WRAP & FANCY UI ANIMATIONS
+   ============================================================================ */
+.mon02-header-controls {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center;
+    gap: 4px !important;
+    max-width: 100%;
+}
+
+#omni-focus-extra-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 12px;
+    background: rgba(7, 13, 26, 0.96);
+    border-bottom: 1px solid rgba(6, 182, 212, 0.35);
+    font-family: var(--font-mono, monospace);
+    flex-shrink: 0;
+}
+.omni-extra-left,
+.omni-extra-right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+.omni-extra-input {
+    background: #030712;
+    border: 1px solid #334155;
+    color: #f8fafc;
+    border-radius: 4px;
+    padding: 4px 8px;
+    font-size: 0.72rem;
+    font-family: var(--font-mono, monospace);
+    min-width: 190px;
+}
+.omni-extra-input:focus {
+    outline: none;
+    border-color: #06b6d4;
+}
+.omni-fx-tool-btn,
+.omni-density-btn {
+    padding: 4px 8px !important;
+    font-size: 0.67rem !important;
+    background: rgba(15, 23, 42, 0.9) !important;
+    border: 1px solid #334155 !important;
+    color: #cbd5e1 !important;
+    border-radius: 4px !important;
+    cursor: pointer;
+    font-weight: 700 !important;
+}
+.omni-fx-tool-btn:hover,
+.omni-density-btn.active {
+    border-color: #06b6d4 !important;
+    background: rgba(6, 182, 212, 0.2) !important;
+    color: #67e8f9 !important;
+}
+.omni-density-group {
+    display: inline-flex;
+    gap: 3px;
+}
+
+/* Anti-Stretch: Keep focused non-map monitors crisp, readable & multi-column */
+body.omni-single-monitor-mode .monitor-card.omni-targeted-monitor:not(#card-map):not(#card-webcam) .monitor-body {
+    max-width: 1280px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 14px 18px !important;
+    box-sizing: border-box;
+    overflow-y: auto !important;
+}
+body.omni-single-monitor-mode .monitor-card.omni-targeted-monitor[data-focus-density="compact"]:not(#card-map):not(#card-webcam) .monitor-body {
+    max-width: 980px;
+}
+body.omni-single-monitor-mode #card-live-storm.omni-targeted-monitor #live-storm-intercept-list,
+body.omni-single-monitor-mode #card-live-storm.omni-targeted-monitor .storm-list-container {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 12px !important;
+}
+body.omni-single-monitor-mode #card-live-storm.omni-targeted-monitor[data-focus-density="3col"] #live-storm-intercept-list,
+body.omni-single-monitor-mode #card-live-storm.omni-targeted-monitor[data-focus-density="3col"] .storm-list-container {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+body.omni-single-monitor-mode #card-live-storm.omni-targeted-monitor button.ops-btn {
+    max-width: 240px;
+}
+
+/* Fancy Target-Lock Sweep & Holographic Brackets (disabled cleanly by body.omni-fx-off) */
+#omni-target-lock-fx {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 13000;
+    overflow: hidden;
+}
+.omni-lock-laser {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: linear-gradient(90deg, transparent, #06b6d4, #67e8f9, #06b6d4, transparent);
+    box-shadow: 0 0 18px #06b6d4, 0 0 36px rgba(6, 182, 212, 0.7);
+    animation: omniLockSweep 0.56s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.omni-lock-reticle {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    padding: 6px 16px;
+    border: 2px solid #06b6d4;
+    background: rgba(2, 6, 23, 0.88);
+    color: #67e8f9;
+    font-family: var(--font-mono, monospace);
+    font-size: 0.78rem;
+    font-weight: 900;
+    letter-spacing: 2px;
+    border-radius: 4px;
+    box-shadow: 0 0 24px rgba(6, 182, 212, 0.55);
+    animation: omniReticlePop 0.58s ease forwards;
+}
+@keyframes omniLockSweep {
+    0% { top: 0%; opacity: 0.95; }
+    100% { top: 100%; opacity: 0; }
+}
+@keyframes omniReticlePop {
+    0% { opacity: 0; transform: translate(-50%, -50%) scale(1.22); }
+    25% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    80% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    100% { opacity: 0; transform: translate(-50%, -50%) scale(0.92); }
+}
+
+body.omni-fx-on .monitor-card {
+    transition: border-color 0.22s ease, box-shadow 0.22s ease;
+}
+body.omni-fx-on .monitor-card:hover {
+    border-color: rgba(6, 182, 212, 0.65);
+    box-shadow: 0 0 18px rgba(6, 182, 212, 0.14);
+}
+body.omni-fx-off #omni-fx-canvas,
+body.omni-fx-off #omni-target-lock-fx {
+    display: none !important;
+}
+body.omni-fx-off *,
+body.omni-fx-off *::before,
+body.omni-fx-off *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+}

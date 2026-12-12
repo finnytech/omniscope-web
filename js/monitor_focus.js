@@ -1,14 +1,14 @@
 /**
- * OmniScope OSINT v4.0 — ANVISIEREN (Single-Monitor Focus Mode + Side Control Panel)
- * Allows targeting any dashboard monitor (MON-01..MON-14, STORM, etc.) into a full-size
- * single-monitor view with a dedicated side control panel for instant monitor switching.
+ * OmniScope OSINT v4.1 — ANVISIEREN (Single-Monitor Full-View Mode + Side Control Panel + Extra Monitor Tools)
+ * Clean, non-stretched full-view workspace with context-aware controls, live filter, density switcher & FX toggle.
  */
 (function () {
     'use strict';
 
     const STATE = {
         activeId: null,
-        sidebarCollapsed: false
+        sidebarCollapsed: false,
+        density: '2col'
     };
 
     function getMonitorCards() {
@@ -44,6 +44,101 @@
         setTimeout(doRefresh, 420);
     }
 
+    function buildContextToolsHtml(cardId) {
+        if (cardId === 'card-map') {
+            return `
+                <button class="ops-btn omni-fx-tool-btn" onclick="window.MapController?.setRadarProvider?.('nexrad_l3','velocity',false)">💨 VELOCITY</button>
+                <button class="ops-btn omni-fx-tool-btn" onclick="window.MapController?.setRadarProvider?.('nexrad_l3','dual_pol_cc',false)">🔬 DUAL-POL</button>
+                <button class="ops-btn omni-fx-tool-btn" onclick="document.getElementById('btn-hazcams-map-toggle')?.click()">🔥 HAZCAMS</button>
+                <button class="ops-btn omni-fx-tool-btn" onclick="window.OmniHurricaneHunter?.refresh?.()">🌀 HUNTERS</button>
+            `;
+        }
+        if (cardId === 'card-live-storm') {
+            return `
+                <button class="ops-btn omni-fx-tool-btn" onclick="window.OmniTornadoDetector?.runLiveScan?.()">🎯 SCAN NOW</button>
+                <button class="ops-btn omni-fx-tool-btn" onclick="window.MapController?.updateLiveStormSidePanel?.()">⟳ SYNC STORMS</button>
+            `;
+        }
+        if (cardId === 'card-webcam') {
+            return `
+                <button class="ops-btn omni-fx-tool-btn" onclick="const c=window.OmniHurricaneHunter?.controller?.lastHazcams?.[0]; if(c) window.OmniHurricaneHunter.openDirectFeed(c.id,false);">🔥 DIREKT-FEED HAZCAM</button>
+                <button class="ops-btn omni-fx-tool-btn" onclick="window.OmniScopeMultiView?.toggleTvDrawer?.()">📺 LIVE TV (108)</button>
+            `;
+        }
+        if (cardId === 'card-hurricane-hunter') {
+            return `
+                <button class="ops-btn omni-fx-tool-btn" onclick="window.OmniHurricaneHunter?.loadHazcams?.('volcano')">🌋 VULKANE</button>
+                <button class="ops-btn omni-fx-tool-btn" onclick="window.OmniHurricaneHunter?.loadHazcams?.('wildfire')">🔥 WILDFIRE</button>
+                <button class="ops-btn omni-fx-tool-btn" onclick="window.OmniHurricaneHunter?.loadHazcams?.('weather')">❄️ FINLAND</button>
+                <button class="ops-btn omni-fx-tool-btn" onclick="window.OmniHurricaneHunter?.loadHazcams?.('asia')">🌏 SINGAPORE</button>
+                <button class="ops-btn omni-fx-tool-btn" onclick="window.OmniHurricaneHunter?.loadHazcams?.('traffic')">🛣️ TEXAS</button>
+            `;
+        }
+        return `<button class="ops-btn omni-fx-tool-btn" onclick="window.OmniMonitorFocus?.refreshView?.()">⟳ REFRESH</button>`;
+    }
+
+    function ensureExtraToolbar(card) {
+        let bar = document.getElementById('omni-focus-extra-toolbar');
+        if (bar) bar.remove();
+        if (!card) return;
+
+        const isMap = card.id === 'card-map';
+        bar = document.createElement('div');
+        bar.id = 'omni-focus-extra-toolbar';
+        bar.innerHTML = `
+            <div class="omni-extra-left">
+                ${!isMap ? '<input id="omni-focus-filter-input" type="text" placeholder="🔍 Im Monitor filtern..." class="omni-extra-input" />' : ''}
+                ${buildContextToolsHtml(card.id)}
+            </div>
+            <div class="omni-extra-right">
+                ${!isMap ? `
+                    <div class="omni-density-group" title="Spalten-Layout">
+                        <button type="button" class="ops-btn omni-density-btn ${STATE.density === '2col' ? 'active' : ''}" data-density="2col">2-SPALTIG</button>
+                        <button type="button" class="ops-btn omni-density-btn ${STATE.density === '3col' ? 'active' : ''}" data-density="3col">3-SPALTIG</button>
+                        <button type="button" class="ops-btn omni-density-btn ${STATE.density === 'compact' ? 'active' : ''}" data-density="compact">KOMPAKT</button>
+                    </div>
+                ` : ''}
+                <button id="omni-focus-copy-btn" type="button" class="ops-btn omni-fx-tool-btn">📋 SNAPSHOT</button>
+            </div>
+        `;
+
+        const header = card.querySelector('.monitor-header');
+        if (header && header.nextSibling) card.insertBefore(bar, header.nextSibling);
+        else card.prepend(bar);
+
+        const filterInput = document.getElementById('omni-focus-filter-input');
+        if (filterInput) {
+            filterInput.addEventListener('input', (e) => {
+                const q = e.target.value.trim().toLowerCase();
+                const body = card.querySelector('.monitor-body');
+                if (!body) return;
+                const items = body.querySelectorAll('.storm-alert-card, .storm-card, .news-item, .event-item, .log-entry, .animal-card, [data-filterable]');
+                items.forEach(item => {
+                    item.style.display = (!q || item.textContent.toLowerCase().includes(q)) ? '' : 'none';
+                });
+            });
+        }
+
+        bar.querySelectorAll('.omni-density-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                STATE.density = btn.dataset.density || '2col';
+                card.setAttribute('data-focus-density', STATE.density);
+                bar.querySelectorAll('.omni-density-btn').forEach(b => b.classList.toggle('active', b === btn));
+            });
+        });
+        card.setAttribute('data-focus-density', STATE.density);
+
+        document.getElementById('omni-focus-copy-btn')?.addEventListener('click', () => {
+            const body = card.querySelector('.monitor-body');
+            const text = body ? body.innerText.trim().slice(0, 3000) : '';
+            if (text && navigator.clipboard) {
+                navigator.clipboard.writeText(text).catch(() => {});
+                const b = document.getElementById('omni-focus-copy-btn');
+                if (b) { b.textContent = '✅ KOPIERT'; setTimeout(() => { b.textContent = '📋 SNAPSHOT'; }, 1200); }
+            }
+        });
+    }
+
     function ensureSidePanel() {
         let panel = document.getElementById('omni-focus-sidebar');
         if (panel) return panel;
@@ -61,8 +156,9 @@
             <div class="omni-focus-actions">
                 <button id="omni-focus-exit-btn" class="ops-btn omni-focus-exit-btn">⬅ ZURÜCK ZUM DASHBOARD (ESC)</button>
                 <div class="omni-focus-quick-row">
-                    <button id="omni-focus-refresh-btn" class="ops-btn omni-focus-mini-btn" style="flex:1;">⟳ VIEW REFRESH</button>
-                    <button id="omni-focus-fs-btn" class="ops-btn omni-focus-mini-btn" style="flex:1;">⛶ FULLSCREEN</button>
+                    <button id="omni-focus-refresh-btn" class="ops-btn omni-focus-mini-btn" style="flex:1;">⟳ REFRESH</button>
+                    <button id="omni-focus-fs-btn" class="ops-btn omni-focus-mini-btn" style="flex:1;">⛶ FULL</button>
+                    <button id="omni-focus-fx-btn" class="ops-btn omni-focus-mini-btn" style="flex:1;" title="Fancy UI Animationen ein/aus">✨ FX: AN</button>
                 </div>
             </div>
             <div class="omni-focus-section-lbl">🎯 MONITOR ANVISIEREN (WECHSELN)</div>
@@ -89,6 +185,10 @@
                 else document.exitFullscreen?.();
             } catch (_) {}
         });
+        document.getElementById('omni-focus-fx-btn')?.addEventListener('click', () => {
+            window.OmniUiFx?.toggle?.();
+        });
+        window.OmniUiFx?.syncControls?.();
 
         return panel;
     }
@@ -131,7 +231,10 @@
             const isTarget = el.id === cardId;
             el.classList.toggle('omni-targeted-monitor', isTarget);
             el.classList.toggle('omni-hidden-monitor', !isTarget);
+            if (!isTarget) el.removeAttribute('data-focus-density');
         });
+
+        ensureExtraToolbar(card);
 
         const meta = getMonitorMeta(card);
         const titleEl = document.getElementById('omni-focus-active-name');
@@ -139,12 +242,14 @@
 
         renderSideMonitorList();
         updateHeaderButtons();
+        window.OmniUiFx?.playTargetLock?.(card);
         window.scrollTo({ top: 0, behavior: 'instant' });
         triggerViewportRefresh();
     }
 
     function exitFocusMode() {
         STATE.activeId = null;
+        document.getElementById('omni-focus-extra-toolbar')?.remove();
         document.body.classList.remove('omni-single-monitor-mode', 'omni-focus-sidebar-collapsed');
         const panel = document.getElementById('omni-focus-sidebar');
         if (panel) panel.classList.remove('collapsed');
@@ -152,6 +257,7 @@
 
         getMonitorCards().forEach(el => {
             el.classList.remove('omni-targeted-monitor', 'omni-hidden-monitor');
+            el.removeAttribute('data-focus-density');
         });
         updateHeaderButtons();
         triggerViewportRefresh();
@@ -178,12 +284,11 @@
                 toggleMonitor(card.id);
             });
 
-            const rightSlot = header.querySelector('.monitor-header-right, .header-controls, .monitor-controls');
+            const rightSlot = header.querySelector('.monitor-header-right, .header-controls, .monitor-controls, .mon02-header-controls');
             if (rightSlot) rightSlot.prepend(btn);
             else header.appendChild(btn);
         });
 
-        // Add quick topbar ANVISIEREN button if not present
         const resetTop = document.getElementById('btn-reset-top-monitors-bar');
         if (resetTop && !document.getElementById('btn-top-anvisieren')) {
             const topBtn = document.createElement('button');
@@ -216,6 +321,7 @@
         exit: exitFocusMode,
         toggle: toggleMonitor,
         getActiveId: () => STATE.activeId,
+        refreshView: triggerViewportRefresh,
         refreshList: () => { injectButtons(); renderSideMonitorList(); }
     };
 

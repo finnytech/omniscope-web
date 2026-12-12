@@ -2949,14 +2949,9 @@ class OperationsMap {
                 } else {
                     color = '#38bdf8';
                     categoryBadge = `🔵 [LIVE WEBCAM: ${prov.toUpperCase()}]`;
-                    marker = L.circleMarker([cam.lat, cam.lon], {
-                        renderer: this.canvasRenderer,
-                        radius: this.getDynamicNodeRadius(5.5),
-                        color: '#030712',
-                        fillColor: '#38bdf8',
-                        fillOpacity: 0.95,
-                        weight: 1.5
-                    });
+                    marker = window.OmniSvgIcons
+                        ? window.OmniSvgIcons.marker([cam.lat, cam.lon], 'webcam', { color: '#38bdf8', size: 20 })
+                        : L.circleMarker([cam.lat, cam.lon], { renderer: this.canvasRenderer, radius: this.getDynamicNodeRadius(5.5), color: '#030712', fillColor: '#38bdf8', fillOpacity: 0.95, weight: 1.5 });
                     marker._cyberNodeType = 'camera'; marker._baseRadius = 6.0; marker._baseRadius = 5.0;
                 }
 
@@ -3394,7 +3389,7 @@ class OperationsMap {
             }
 
             if (hudEl) {
-                hudEl.innerHTML = `<span><strong style="color:#00f0ff;">🌐 [1.00 MIO. ECHTE WEBCAMS // 1.00 MIO. TELEMETRIE // 1.00 MIO. WETTER (3.00 MIO. KNOTENPUNKTE)]</strong> // VIEWPORT: <span style="color:#38bdf8;">🔵 ${Math.max(realCams.length, poolRealCams)} WEBCAMS</span> <span style="color:#94a3b8;">//</span> <span style="color:#facc15;">▲ ${Math.max(teleNodes.length, poolTeleNodes)} TELEMETRIE</span> <span style="color:#94a3b8;">(${provider.toUpperCase()})</span></span> <span style="color:#10b981;font-size:0.65rem;">● GPU CANVAS ENGINE ACTIVE</span>`;
+                hudEl.innerHTML = `<span><strong style="color:#00f0ff;">📡 LIVE DIREKT-FEEDS</strong> // VIEWPORT: <span style="color:#38bdf8;">🔵 ${Math.max(realCams.length, poolRealCams)} WEBCAMS</span> <span style="color:#94a3b8;">//</span> <span style="color:#facc15;">▲ ${Math.max(teleNodes.length, poolTeleNodes)} TELEMETRIE</span> <span style="color:#94a3b8;">(${provider.toUpperCase()})</span></span> <span style="color:#10b981;font-size:0.65rem;">● ZERO-FAKE LIVE</span>`;
             }
 
             markers.forEach(cam => {
@@ -6582,13 +6577,10 @@ class OperationsMap {
             const date = escFire(fire.acq_date || "Today");
 
             if (isFinite(lat) && isFinite(lon)) {
-                const circle = L.circleMarker([lat, lon], {
-                    radius: 4,
-                    color: '#ef4444',
-                    fillColor: '#f97316',
-                    fillOpacity: 0.85,
-                    weight: 1
-                }).bindPopup(`<strong>NASA FIRMS FIRE ANOMALY</strong><br>Lat: ${lat.toFixed(4)}, Lon: ${lon.toFixed(4)}<br>Brightness: ${brightness} K<br>Satellite: ${sat}<br><span style="color:#f97316;font-size:11px;">[CLICK TO OPEN DOSSIER]</span>`)
+                const circle = (window.OmniSvgIcons
+                    ? window.OmniSvgIcons.marker([lat, lon], 'wildfire', { color: '#f97316', size: 18 })
+                    : L.circleMarker([lat, lon], { radius: 4, color: '#ef4444', fillColor: '#f97316', fillOpacity: 0.85, weight: 1 })
+                ).bindPopup(`<strong>NASA FIRMS FIRE ANOMALY</strong><br>Lat: ${lat.toFixed(4)}, Lon: ${lon.toFixed(4)}<br>Brightness: ${brightness} K<br>Satellite: ${sat}<br><span style="color:#f97316;font-size:11px;">[CLICK TO OPEN DOSSIER]</span>`)
                   .addTo(this.firmsLayer);
 
                 const openDossier = (e) => {
@@ -9884,15 +9876,9 @@ OperationsMap.prototype.fetchSafecastRadiation = async function() {
             if (m.latitude === null || m.longitude === null) return;
             const cpm = Number(m.value) || 20;
             const color = cpm > 250 ? '#ef4444' : (cpm > 60 ? '#f59e0b' : '#10b981');
-            const radMarker = L.circleMarker([m.latitude, m.longitude], {
-                renderer: this.canvasRenderer,
-                radius: cpm > 100 ? 7.5 : 5.5,
-                fillColor: color,
-                color: '#fff',
-                weight: 1.2,
-                opacity: 0.95,
-                fillOpacity: 0.85
-            });
+            const radMarker = window.OmniSvgIcons
+                ? window.OmniSvgIcons.marker([m.latitude, m.longitude], 'radiation', { color, size: cpm > 100 ? 22 : 18 })
+                : L.circleMarker([m.latitude, m.longitude], { renderer: this.canvasRenderer, radius: cpm > 100 ? 7.5 : 5.5, fillColor: color, color: '#fff', weight: 1.2, opacity: 0.95, fillOpacity: 0.85 });
 
             const label = m.station ? `${m.station} (${m.city || 'Station'})` : 'LIVE GEIGER';
             radMarker.bindTooltip(`☢️ <strong>${label}</strong><br>${cpm} CPM (${(cpm/334).toFixed(3)} µSv/h)<br><span style="font-size:0.65rem;color:#38bdf8;">Klick für Geiger-Dossier MON-02</span>`, {
@@ -10425,16 +10411,9 @@ OperationsMap.prototype.fetchTorRelays = async function() {
             const isExit = (r.flags || []).includes('Exit');
             const color = isExit ? '#f43f5e' : '#a855f7';
 
-            const marker = L.circleMarker([lat, lon], {
-                renderer: this.canvasRenderer,
-                radius: isExit ? 6.5 : 5.0,
-                fillColor: color,
-                color: '#fff',
-                weight: 1.2,
-                opacity: 0.95,
-                fillOpacity: 0.85,
-                interactive: true
-            });
+            const marker = window.OmniSvgIcons
+                ? window.OmniSvgIcons.marker([lat, lon], 'tor', { color, size: isExit ? 22 : 18 })
+                : L.circleMarker([lat, lon], { renderer: this.canvasRenderer, radius: isExit ? 6.5 : 5.0, fillColor: color, color: '#fff', weight: 1.2, opacity: 0.95, fillOpacity: 0.85, interactive: true });
 
             const bwMbps = Math.round(((r.advertised_bandwidth || 0) / 1024 / 1024) * 10) / 10;
             const flagsList = (r.flags || []).join(', ') || 'Running, Valid';
@@ -10499,15 +10478,9 @@ OperationsMap.prototype.fetchVolcanoCalderas = async function() {
             const alert = (p.alert || 'GREEN').toUpperCase();
             const color = alertColors[alert] || '#ef4444';
 
-            const marker = L.circleMarker([lat, lon], {
-                renderer: this.canvasRenderer,
-                radius: alert === 'RED' ? 7.0 : (alert === 'ORANGE' ? 6.0 : 4.5),
-                fillColor: color,
-                color: '#fff',
-                weight: 1.5,
-                opacity: 0.95,
-                fillOpacity: 0.85
-            });
+            const marker = window.OmniSvgIcons
+                ? window.OmniSvgIcons.marker([lat, lon], 'volcano', { color, size: alert === 'RED' ? 24 : 20 })
+                : L.circleMarker([lat, lon], { renderer: this.canvasRenderer, radius: alert === 'RED' ? 7.0 : (alert === 'ORANGE' ? 6.0 : 4.5), fillColor: color, color: '#fff', weight: 1.5, opacity: 0.95, fillOpacity: 0.85 });
 
             marker.bindTooltip(`🌋 <strong>VULKAN: ${p.v_name || 'Caldera'}</strong><br>Status: <span style="color:${color};font-weight:bold;">${alert}</span> | Typ: ${p.type || 'Stratovolcano'} | Höhe: ${p.elev || 0}m (${p.country || ''})`, {
                 direction: 'top',
@@ -10541,15 +10514,9 @@ OperationsMap.prototype.fetchTsunamiBuoys = async function() {
             const isDart = b.type === 'tsunami_dart';
             const color = isDart ? '#0284c7' : '#0ea5e9';
 
-            const marker = L.circleMarker([b.lat, b.lon], {
-                renderer: this.canvasRenderer,
-                radius: isDart ? 6.0 : 4.5,
-                fillColor: color,
-                color: '#fff',
-                weight: 1.2,
-                opacity: 0.95,
-                fillOpacity: 0.85
-            });
+            const marker = window.OmniSvgIcons
+                ? window.OmniSvgIcons.marker([b.lat, b.lon], 'buoy', { color, size: isDart ? 22 : 18 })
+                : L.circleMarker([b.lat, b.lon], { renderer: this.canvasRenderer, radius: isDart ? 6.0 : 4.5, fillColor: color, color: '#fff', weight: 1.2, opacity: 0.95, fillOpacity: 0.85 });
 
             marker.bindTooltip(`🌊 <strong>${isDart ? 'TSUNAMI DART' : 'OZEAN-BOJE'}: ${b.name} (${b.id})</strong><br>Welle: ${b.wave_height_m}m | Wasser: ${b.water_temp_c}°C | Luftdruck: ${b.pressure_hpa} hPa`, {
                 direction: 'top',
@@ -10581,15 +10548,9 @@ OperationsMap.prototype.fetchBlitzortungClusters = async function() {
 
         stations.forEach(s => {
             const hasStorm = Boolean(s.is_thunderstorm || (s.strikes && s.strikes > 0));
-            const marker = L.circleMarker([s.lat, s.lon], {
-                renderer: this.canvasRenderer,
-                radius: hasStorm ? 6.5 : 4.5,
-                fillColor: hasStorm ? '#facc15' : '#475569',
-                color: hasStorm ? '#ffffff' : '#94a3b8',
-                weight: hasStorm ? 1.5 : 1.0,
-                opacity: 0.95,
-                fillOpacity: hasStorm ? 0.9 : 0.65
-            });
+            const marker = window.OmniSvgIcons
+                ? window.OmniSvgIcons.marker([s.lat, s.lon], 'storm', { color: hasStorm ? '#facc15' : '#64748b', size: hasStorm ? 22 : 18 })
+                : L.circleMarker([s.lat, s.lon], { renderer: this.canvasRenderer, radius: hasStorm ? 6.5 : 4.5, fillColor: hasStorm ? '#facc15' : '#475569', color: hasStorm ? '#ffffff' : '#94a3b8', weight: hasStorm ? 1.5 : 1.0, opacity: 0.95, fillOpacity: hasStorm ? 0.9 : 0.65 });
 
             if (hasStorm) {
                 marker.bindTooltip(`⚡ <strong>${s.name}</strong><br><span style="color:#ef4444;font-weight:bold;">🚨 GEWITTER AKTIV:</span> ${s.strikes} Blitze/min | Peak ${s.current_ka} kA | TOA <1µs`, {
@@ -10630,15 +10591,9 @@ OperationsMap.prototype.fetchSpaceTrackingDishes = async function() {
 
         this.spaceDishLayer.clearLayers();
         dishes.forEach(d => {
-            const marker = L.circleMarker([d.lat, d.lon], {
-                renderer: this.canvasRenderer,
-                radius: 6.5,
-                fillColor: '#a855f7',
-                color: '#fff',
-                weight: 1.5,
-                opacity: 0.95,
-                fillOpacity: 0.85
-            });
+            const marker = window.OmniSvgIcons
+                ? window.OmniSvgIcons.marker([d.lat, d.lon], 'space_dish', { color: '#a855f7', size: 22 })
+                : L.circleMarker([d.lat, d.lon], { renderer: this.canvasRenderer, radius: 6.5, fillColor: '#a855f7', color: '#fff', weight: 1.5, opacity: 0.95, fillOpacity: 0.85 });
 
             marker.bindTooltip(`📡 <strong>SPACE DISH: ${d.name}</strong><br>Betreiber: ${d.agency} | Ziel: ${d.target} | Band: ${d.freq}`, {
                 direction: 'top',
@@ -10672,15 +10627,9 @@ OperationsMap.prototype.fetchEnergyTerminals = async function() {
 
         this.energyLayer.clearLayers();
         terminals.forEach(t => {
-            const marker = L.circleMarker([t.lat, t.lon], {
-                renderer: this.canvasRenderer,
-                radius: 5.5,
-                fillColor: '#f59e0b',
-                color: '#fff',
-                weight: 1.2,
-                opacity: 0.95,
-                fillOpacity: 0.85
-            });
+            const marker = window.OmniSvgIcons
+                ? window.OmniSvgIcons.marker([t.lat, t.lon], 'energy', { color: '#f59e0b', size: 20 })
+                : L.circleMarker([t.lat, t.lon], { renderer: this.canvasRenderer, radius: 5.5, fillColor: '#f59e0b', color: '#fff', weight: 1.2, opacity: 0.95, fillOpacity: 0.85 });
 
             marker.bindTooltip(`⚡ <strong>ENERGIE-TERMINAL: ${t.name}</strong><br>Typ: ${t.type} | Kapazität: ${t.cap}`, {
                 direction: 'top',
@@ -10715,15 +10664,9 @@ OperationsMap.prototype.fetchGeomagneticStations = async function() {
 
         this.geomagLayer.clearLayers();
         stations.forEach(s => {
-            const marker = L.circleMarker([s.lat, s.lon], {
-                renderer: this.canvasRenderer,
-                radius: 5.0,
-                fillColor: '#ec4899',
-                color: '#fff',
-                weight: 1.2,
-                opacity: 0.95,
-                fillOpacity: 0.85
-            });
+            const marker = window.OmniSvgIcons
+                ? window.OmniSvgIcons.marker([s.lat, s.lon], 'geomag', { color: '#ec4899', size: 20 })
+                : L.circleMarker([s.lat, s.lon], { renderer: this.canvasRenderer, radius: 5.0, fillColor: '#ec4899', color: '#fff', weight: 1.2, opacity: 0.95, fillOpacity: 0.85 });
 
             marker.bindTooltip(`🧲 <strong>INTERMAGNET: ${s.name} (${s.code})</strong><br>Magnetfeld Totalintensität: ${s.field_nt} nT (${s.country})`, {
                 direction: 'top',
