@@ -4736,7 +4736,7 @@ async function handleTurnstileVerify(request, env) {
     return jsonResponse({ status: 'error', error: 'Invalid Turnstile token' }, 403);
   }
 
-  const hostnamesRaw = e.TURNSTILE_HOSTNAMES || 'omniscope-web.pages.dev,www.omniscope-web.pages.dev,omniscope-web.fuchsdany1984.workers.dev';
+  const hostnamesRaw = e.TURNSTILE_HOSTNAMES || 'omniscope-web.pages.dev,www.omniscope-web.pages.dev,omniscope-web.fuchsdany1984.workers.dev,app.finnytech.eu.org,omniscope-web.netlify.app';
   const expectedHostnames = new Set(hostnamesRaw.split(',').map(h => h.trim().toLowerCase()).filter(Boolean));
   const clientIp = request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For') || '';
 
