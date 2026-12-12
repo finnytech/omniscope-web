@@ -511,7 +511,8 @@ body {
 }
 
 #card-iss, #card-animal-tracker { grid-column: span 8; min-height: 440px; min-width: 0; }
-#card-nexus-ops { grid-column: span 8; min-height: 440px; border: 1px solid #0e7490; }
+#card-hurricane-hunter { grid-column: span 8; min-height: 440px; min-width: 0; overflow: hidden; border: 1px solid #0284c7; }
+#card-nexus-ops { grid-column: span 8; min-height: 440px; min-width: 0; border: 1px solid #0e7490; }
 #card-flights { grid-column: span 8; min-height: 440px; }
 #card-storm { grid-column: span 8; min-height: 360px; }
 #card-volcano { grid-column: span 8; min-height: 360px; }
@@ -980,7 +981,7 @@ body {
     #card-map { grid-column: span 24; min-height: 520px; }
     #card-live-storm { grid-column: span 10; min-height: 550px; }
     #card-webcam, [data-monitor="mon-02"], .mon-02-card { grid-column: span 14; min-height: 550px; }
-    #card-iss, #card-animal-tracker, #card-nexus-ops, #card-storm, #card-volcano, #card-flights, #card-firms, #card-quakes { grid-column: span 12; }
+    #card-iss, #card-animal-tracker, #card-hurricane-hunter, #card-nexus-ops, #card-storm, #card-volcano, #card-flights, #card-firms, #card-quakes { grid-column: span 12; }
     #card-airspace-scope, #card-intelligence-log { grid-column: span 12; }
     #card-google-earth, #card-vessels { grid-column: span 24; height: 480px; min-height: 480px; }
     #card-osint-news, #card-space-weather, #card-air-quality { grid-column: span 24; min-height: 440px; }
@@ -988,7 +989,7 @@ body {
 
 @media (max-width: 900px) {
     #card-map, #card-live-storm, #card-webcam, [data-monitor="mon-02"], .mon-02-card { grid-column: span 24; }
-    #card-iss, #card-animal-tracker, #card-nexus-ops, #card-storm, #card-volcano, #card-flights, #card-firms, #card-quakes { grid-column: span 24; }
+    #card-iss, #card-animal-tracker, #card-hurricane-hunter, #card-nexus-ops, #card-storm, #card-volcano, #card-flights, #card-firms, #card-quakes { grid-column: span 24; }
     #card-airspace-scope, #card-intelligence-log { grid-column: span 24; }
 }
 
